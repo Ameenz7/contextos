@@ -83,6 +83,52 @@ Inside that session, run `/context` to see the difference. Plain `claude` still 
 | To preview a launch without starting it | `contextos launch minimal` |
 | To check a profile still helps | `contextos bench <profile>` |
 
+## Claude Desktop
+
+Claude Desktop can't start sessions with launch flags, so use `apply`. It writes the profile into Claude Code's settings files, which Desktop and the terminal both read. Every **new** session then starts lean.
+
+From inside Claude Desktop (with the plugin installed):
+
+```text
+/contextos:apply minimal        # new sessions in this folder start lean
+/contextos:reset                # undo
+```
+
+Or from a terminal:
+
+```bash
+contextos apply minimal                  # this folder: .claude/settings.local.json
+contextos apply minimal --scope user     # every folder: ~/.claude/settings.json
+contextos status                         # what is applied where
+contextos reset                          # restore exactly what apply changed
+```
+
+On a real install, `apply minimal` took session start from 25,600 to 12,800 tokens:
+
+```text
+Applied profile minimal to /home/you/project/.claude/settings.local.json
+  plugins off (4): gitlab, ponytail, quiet-md, superpowers
+  skills off (32): docs, docx, pptx, xlsx, dataviz, ...
+  MCP servers off (2): claude-code-remote, hairline-ui
+  claude.ai connectors off
+Session start: 25,600 -> 12,800 tokens (12,800 saved).
+```
+
+How it works:
+
+| What | Setting |
+|---|---|
+| Plugins, including claude.ai-synced ones | `enabledPlugins: {"id": false}` |
+| User, synced and built-in skills | `skillOverrides: {"name": "off"}` |
+| MCP servers | `deniedMcpServers` |
+| claude.ai connectors | `disableClaudeAiConnectors: true` |
+
+- It reads Claude Code's own `/context` to find what loads, so it sees synced plugins, synced skills and connectors that `inventory` can't.
+- ContextOS stays enabled, so `/contextos:reset` always works.
+- `reset` restores only the entries `apply` changed, and leaves the rest of your settings alone. Applying a different profile resets first.
+- Built-in skills are also slash commands (`/init`, `/code-review`, `/loop`...). `minimal` turns them off. Add `"bundled:*"` to a profile to keep them.
+- `apply` doesn't change the session you're in. Start a new one.
+
 ## Commands
 
 | Command | What it does |
@@ -92,10 +138,12 @@ Inside that session, run `/context` to see the difference. Plain `claude` still 
 | `profiles` | Lists built-in and custom profiles. |
 | `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile`. |
 | `bench` | Runs a profile and a baseline (default `full`) through `/context` and compares their real token counts. |
+| `apply` | Writes a profile into Claude Code settings so new sessions start lean, including in Claude Desktop. `--scope user` for every folder, `--dry-run` to preview. |
+| `reset` / `status` | Undoes `apply` / shows what is applied. |
 | `launch` | Writes a run manifest and renders the launch command. Dry run unless you pass `--execute`. |
 | `doctor` | Checks Python and the Claude CLI, and shows where the optional config lives. |
 
-Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:bench`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
+Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:bench`, `/contextos:apply`, `/contextos:reset`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
 
 ## Profiles
 
@@ -139,11 +187,11 @@ contextos launch coding --execute
 ```
 
 **Selector rules**
-- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge` and `bundled`.
+- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, `bundled` and `connector` (claude.ai connectors, for `apply`).
 - Patterns are shell-style wildcards: `skill:*` keeps all skills, and `skill:git-*` keeps skills whose names start with `git-`. A bare `*` keeps everything.
 - `exclude` removes matches after `include`. For example, `"include": ["*"], "exclude": ["mcp_server:*"]` keeps everything except MCP servers.
 - `bundled:*` keeps Claude Code's built-in skills, which isolated profiles turn off otherwise.
-- Plugins synced from claude.ai can't be selected yet. Isolated profiles turn them off.
+- Plugins synced from claude.ai can be selected with `apply` (for example `plugin:superpowers`). `launch` can't select them yet, and turns them off.
 
 ## How launch enforcement works
 
