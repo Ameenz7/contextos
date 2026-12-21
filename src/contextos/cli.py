@@ -18,6 +18,7 @@ from .launch import (
 )
 from .measure import measure_inventory
 from .profiles import get_profile, load_profiles, select_capabilities
+from .session import main as session_main
 
 
 def _print_inventory(inventory) -> None:
@@ -71,6 +72,10 @@ def _cmd_profiles(_args) -> int:
         profile = profiles[name]
         print(f"{name:20} {profile.description}")
     return 0
+
+
+def _cmd_session(_args) -> int:
+    return session_main()
 
 
 def _cmd_measure(args) -> int:
@@ -188,6 +193,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     profiles_parser = subparsers.add_parser("profiles", help="list available session profiles")
     profiles_parser.set_defaults(func=_cmd_profiles)
+
+    session_parser = subparsers.add_parser("session", help="emit a concise session inventory summary")
+    session_parser.set_defaults(func=_cmd_session)
 
     measure_parser = subparsers.add_parser("measure", help="measure discovered context overhead")
     measure_parser.add_argument("--profile", help="filter capabilities by profile")
