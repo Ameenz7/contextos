@@ -1,0 +1,20 @@
+# Changelog
+
+## 1.1.0
+
+### Added
+- `contextos bench PROFILE` compares a profile with a baseline (default `full`) using Claude Code's own `/context` report, and saves the result in each run's manifest.
+- `bench --runs N` (default 3) keeps the most complete probe and warns when runs differ, because connectors load in the background.
+- `/contextos:bench` plugin command.
+- New logo, README banner and plugin icon.
+- GitHub Actions test matrix for Python 3.10–3.13 on Linux and macOS.
+
+### Fixed
+- Isolated launches now pass `--strict-mcp-config`, so MCP servers from `~/.claude.json` and claude.ai connectors no longer leak into restricted profiles.
+- Inventory reads installed plugins from `~/.claude/plugins/installed_plugins.json` instead of listing Claude Code's internal plugin folders as plugins.
+- `doctor` no longer fails when the optional project or user config is missing.
+- Removed accidentally committed `__pycache__` files and added a `.gitignore`.
+
+## 1.0.0
+
+- Initial release: inventory, profiles, measure, launch enforcement, and the Claude Code plugin.
