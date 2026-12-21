@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 330" role="img" aria-labelledby="t d"><title id="t">Claude Desktop session start: 65.3k tokens before, 18.9k after</title><desc id="d">Connectors and app tools: 21.1k before, 0k after; Tool instructions: 2.8k before, 1.0k after; Skills: 9.0k before, 0.4k after; Startup messages: 8.5k before, 1.8k after; System prompt: 10.3k before, 4.7k after; Core tools: 13.5k before, 11.0k after</desc>
+<rect width="860" height="330" rx="14" fill="#0F172A"/><g font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">
+<text x="40" y="38" font-size="18" font-weight="600" fill="#F1F5F9">Tokens used before you type anything, in Claude Desktop</text>
+<text x="40" y="76" font-size="15" fill="#CBD5E1">Before</text>
+<rect x="40.0" y="86" width="250.0" height="40" rx="3" fill="#F97316"/>
+<rect x="292.0" y="86" width="31.4" height="40" rx="3" fill="#FBBF24"/>
+<rect x="325.5" y="86" width="105.5" height="40" rx="3" fill="#A78BFA"/>
+<rect x="433.0" y="86" width="99.5" height="40" rx="3" fill="#F472B6"/>
+<rect x="534.5" y="86" width="121.0" height="40" rx="3" fill="#64748B"/>
+<rect x="657.5" y="86" width="159.3" height="40" rx="3" fill="#2DD4BF"/>
+<text x="820" y="76" text-anchor="end" font-size="22" font-weight="700" fill="#F1F5F9">65.3k</text>
+<text x="40" y="166" font-size="15" fill="#CBD5E1">After /contextos:apply minimal</text>
+<rect x="40.0" y="176" width="9.9" height="40" rx="3" fill="#FBBF24"/>
+<rect x="51.9" y="176" width="2.8" height="40" rx="3" fill="#A78BFA"/>
+<rect x="56.7" y="176" width="19.5" height="40" rx="3" fill="#F472B6"/>
+<rect x="78.2" y="176" width="54.1" height="40" rx="3" fill="#64748B"/>
+<rect x="134.4" y="176" width="129.4" height="40" rx="3" fill="#2DD4BF"/>
+<text x="275.8" y="204" font-size="22" font-weight="700" fill="#F1F5F9">18.9k</text>
+<text x="820" y="204" text-anchor="end" font-size="26" font-weight="700" fill="#2DD4BF">71% less</text>
+<rect x="40" y="250" width="14" height="14" rx="3" fill="#F97316"/><text x="62" y="262" font-size="14" fill="#CBD5E1">Connectors and app tools <tspan fill="#94A3B8">21.1k → 0k</tspan></text>
+<rect x="330" y="250" width="14" height="14" rx="3" fill="#FBBF24"/><text x="352" y="262" font-size="14" fill="#CBD5E1">Tool instructions <tspan fill="#94A3B8">2.8k → 1k</tspan></text>
+<rect x="600" y="250" width="14" height="14" rx="3" fill="#A78BFA"/><text x="622" y="262" font-size="14" fill="#CBD5E1">Skills <tspan fill="#94A3B8">9k → 0.4k</tspan></text>
+<rect x="40" y="282" width="14" height="14" rx="3" fill="#F472B6"/><text x="62" y="294" font-size="14" fill="#CBD5E1">Startup messages <tspan fill="#94A3B8">8.5k → 1.8k</tspan></text>
+<rect x="330" y="282" width="14" height="14" rx="3" fill="#64748B"/><text x="352" y="294" font-size="14" fill="#CBD5E1">System prompt <tspan fill="#94A3B8">10.3k → 4.7k</tspan></text>
+<rect x="600" y="282" width="14" height="14" rx="3" fill="#2DD4BF"/><text x="622" y="294" font-size="14" fill="#CBD5E1">Core tools <tspan fill="#94A3B8">13.5k → 11k</tspan></text></g></svg>
