@@ -59,6 +59,19 @@ This covers the project folder you have open. To cover everything, or if you use
 
 **5. Open another new session** and type `/context` again. The session you were in doesn't change.
 
+## What it changes on your computer
+
+ContextOS works by editing **your Claude Code settings**, and only when you run `apply` or `reset`:
+
+| | |
+|---|---|
+| **Changes** | `~/.claude/settings.json` for everywhere, or `.claude/settings.local.json` in one project. It turns plugins, skills and connectors off, and adds `permissions.deny` rules that block the tools you didn't keep. It never adds permissions. |
+| **Reads** | Your Claude settings, your installed plugins and skills, and recent session logs in `~/.claude/projects`. Those logs contain your conversations, but ContextOS keeps only tool names and token counts from them. |
+| **Saves** | Its own files in `~/.config/contextos` and in your project's `.contextos` folder, including what it needs to undo `apply`. |
+| **Sends** | Nothing. It has no network code and no tracking. It does run Claude Code's own `/context` command to measure. |
+
+To see the changes before making them, run `contextos apply minimal --dry-run`. The [reference](docs/reference.md#how-apply-works) lists every setting.
+
 ## Turn it off
 
 ```text
@@ -76,7 +89,7 @@ Your settings go back to how they were. ContextOS itself is never turned off, so
 - **I added a new connector.** Use it in one session, then run `apply` again. New connectors aren't blocked until you do.
 - **Do I need the GitHub or GitLab connector?** Often not. If `gh` or `glab` is installed and logged in, Claude can use it as a normal command.
 - **Can it reach zero?** No. Claude's own prompt and core tools always load.
-- **Is it private?** ContextOS runs on your computer and doesn't send anything anywhere itself. To find Desktop's tools it reads tool names and token counts from your local session logs, not your conversations.
+- **Is it private?** Yes, everything stays on your computer. See [what it changes](#what-it-changes-on-your-computer).
 
 ## Use it in the terminal
 

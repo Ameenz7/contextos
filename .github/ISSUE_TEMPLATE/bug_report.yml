@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work, or your token count didn't drop
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Issues are public. Remove names, private project names and secrets before you paste anything."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use it?
+      options: [Claude Desktop, Terminal, Both]
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux, macOS, Windows with WSL, Other]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The ContextOS version (shown by `claude plugin list`) and the output of `claude --version`
+  - type: textarea
+    id: context
+    attributes:
+      label: Your /context numbers
+      description: From a new session, before and after `apply` if you have both. A screenshot is fine.
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or command output
+      render: text

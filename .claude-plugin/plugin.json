@@ -2,7 +2,7 @@
   "name": "contextos",
   "displayName": "ContextOS",
   "version": "1.2.2",
-  "description": "Local-first context orchestration for Claude Code with inventory, measurement, session profiles, and launch manifests.",
+  "description": "Make Claude Desktop and Claude Code sessions start lean: turn off the plugins, skills and connectors you don't use, and undo it with one command.",
   "author": {
     "name": "Ameenz7"
   },
