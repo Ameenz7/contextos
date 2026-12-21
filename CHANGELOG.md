@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `contextos apply PROFILE` makes new sessions start lean through Claude Code settings files, so it works in Claude Desktop. It turns off unselected plugins (including claude.ai-synced ones), skills (`skillOverrides`), MCP servers (`deniedMcpServers`) and claude.ai connectors (`disableClaudeAiConnectors`), and measures the result.
+- `contextos reset` restores exactly the entries `apply` changed. `contextos status` shows what is applied.
+- `--scope user` applies to every folder through `~/.claude/settings.json`.
+- `/contextos:apply` and `/contextos:reset` plugin commands.
+- `connector` selector kind.
+
 ## 1.1.0
 
 ### Added

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .apply import SCOPES, apply_profile, read_state, reset_profile
 from .bench import compare_reports, probe_repeatedly, record_benchmark
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
@@ -208,6 +209,78 @@ def _cmd_bench(args) -> int:
     return 0
 
 
+def _describe_changes(changes) -> list[str]:
+    lines = []
+    plugins = sorted(plugin_id.split("@", 1)[0] for plugin_id in changes.get("enabledPlugins", {}))
+    if plugins:
+        lines.append(f"plugins off ({len(plugins)}): {', '.join(plugins)}")
+    skills = sorted(changes.get("skillOverrides", {}))
+    if skills:
+        lines.append(f"skills off ({len(skills)}): {', '.join(skills)}")
+    servers = sorted(entry["serverName"] for entry in changes.get("deniedMcpServers", []))
+    if servers:
+        lines.append(f"MCP servers off ({len(servers)}): {', '.join(servers)}")
+    if changes.get("disableClaudeAiConnectors"):
+        lines.append("claude.ai connectors off")
+    return lines or ["nothing to turn off"]
+
+
+def _cmd_apply(args) -> int:
+    profile = get_profile(args.profile, load_profiles())
+    result = apply_profile(
+        profile,
+        scope=args.scope,
+        dry_run=args.dry_run,
+        measure=not args.no_measure,
+        timeout=args.timeout,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    if result.get("reset_only"):
+        print(f"{profile.name} loads everything, so any applied profile was removed from {result['settings_path']}.")
+        return 0
+    verb = "Would apply" if result["dry_run"] else "Applied"
+    print(f"{verb} profile {profile.name} to {result['settings_path']}")
+    for line in _describe_changes(result["changes"]):
+        print(f"  {line}")
+    before = result["before"]
+    after = result.get("after")
+    if after:
+        saved = before["session_start_tokens"] - after["session_start_tokens"]
+        print(
+            f"Session start: {before['session_start_tokens']:,} -> {after['session_start_tokens']:,} tokens "
+            f"({saved:,} saved). Everything loaded: {before['loaded_tokens']:,} -> {after['loaded_tokens']:,}."
+        )
+    if not result["dry_run"]:
+        where = "this folder" if args.scope == "project" else "every folder"
+        print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if args.scope == "user" else ""))
+    return 0
+
+
+def _cmd_reset(args) -> int:
+    state = reset_profile(args.scope)
+    if state is None:
+        print(f"No profile is applied at {args.scope} scope.")
+        return 0
+    print(f"Removed profile {state['profile']} from {state['settings_path']}. New sessions load everything again.")
+    return 0
+
+
+def _cmd_status(args) -> int:
+    cwd, home = Path.cwd(), Path.home()
+    states = {scope: read_state(scope, cwd, home) for scope in SCOPES}
+    if args.json:
+        print(json.dumps(states, indent=2))
+        return 0
+    for scope, state in states.items():
+        if state is None:
+            print(f"{scope}: no profile applied")
+        else:
+            print(f"{scope}: {state['profile']} (applied {state['applied_at']}, {state['settings_path']})")
+    return 0
+
+
 def _cmd_doctor(args) -> int:
     cwd = Path.cwd()
     home = Path.home()
@@ -301,6 +374,31 @@ def build_parser() -> argparse.ArgumentParser:
     bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
     bench_parser.add_argument("--json", action="store_true", help="emit JSON")
     bench_parser.set_defaults(func=_cmd_bench)
+
+    apply_parser = subparsers.add_parser(
+        "apply",
+        help="write a profile into Claude Code settings so new sessions, including Claude Desktop, start lean",
+    )
+    apply_parser.add_argument("profile", help="profile name")
+    apply_parser.add_argument(
+        "--scope",
+        choices=SCOPES,
+        default="project",
+        help="project: .claude/settings.local.json in this folder (default); user: ~/.claude/settings.json for every folder",
+    )
+    apply_parser.add_argument("--dry-run", action="store_true", help="show what would change without writing")
+    apply_parser.add_argument("--no-measure", action="store_true", help="skip the before/after /context measurement")
+    apply_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
+    apply_parser.add_argument("--json", action="store_true", help="emit JSON")
+    apply_parser.set_defaults(func=_cmd_apply)
+
+    reset_parser = subparsers.add_parser("reset", help="undo apply and restore the previous settings")
+    reset_parser.add_argument("--scope", choices=SCOPES, default="project", help="scope to reset (default: project)")
+    reset_parser.set_defaults(func=_cmd_reset)
+
+    status_parser = subparsers.add_parser("status", help="show which profile is applied")
+    status_parser.add_argument("--json", action="store_true", help="emit JSON")
+    status_parser.set_defaults(func=_cmd_status)
 
     doctor_parser = subparsers.add_parser("doctor", help="check local prerequisites")
     doctor_parser.add_argument("--json", action="store_true", help="emit JSON")
