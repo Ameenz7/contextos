@@ -1,6 +1,13 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="ContextOS: load only the context each Claude Code session needs" width="100%">
-</p>
+```text
+ ▄███████▄     ██████╗ ██████╗ ███╗   ██╗████████╗███████╗██╗  ██╗████████╗ ██████╗ ███████╗
+██▀     ▀▀    ██╔════╝██╔═══██╗████╗  ██║╚══██╔══╝██╔════╝╚██╗██╔╝╚══██╔══╝██╔═══██╗██╔════╝
+██  ███████   ██║     ██║   ██║██╔██╗ ██║   ██║   █████╗   ╚███╔╝    ██║   ██║   ██║███████╗
+██  ████      ██║     ██║   ██║██║╚██╗██║   ██║   ██╔══╝   ██╔██╗    ██║   ██║   ██║╚════██║
+██▄  ░░  ▄▄   ╚██████╗╚██████╔╝██║ ╚████║   ██║   ███████╗██╔╝ ██╗   ██║   ╚██████╔╝███████║
+ ▀███████▀     ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ╚══════╝╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚══════╝
+
+              Load only the context each Claude Code session needs.
+```
 
 <p align="center">
   <a href="https://github.com/Ameenz7/contextos/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ameenz7/contextos/tests.yml?branch=main&style=flat-square&label=tests&color=2DD4BF" alt="Tests"></a>
@@ -145,7 +152,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 src/contextos/     cli, discovery, profiles, launch, bench, measure, config, models, session
 .claude-plugin/    plugin and marketplace manifests
 commands/ skills/ agents/ hooks/ bin/    plugin components
-assets/            logo.svg, banner.svg, icon.png
+assets/            logo.svg, icon.png (plugin icon)
 tests/             unittest suite
 ```
 
