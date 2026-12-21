@@ -366,6 +366,9 @@ def materialize_launch_plan(
             enforcement_args.extend(["--plugin-dir", str(plugin_dir)])
         if plugin_dirs:
             launch_details["plugin_dirs"] = [str(path) for path in plugin_dirs]
+        # --setting-sources "" does not cover MCP servers stored in ~/.claude.json
+        # or claude.ai connectors; strict mode limits MCP to --mcp-config.
+        enforcement_args.append("--strict-mcp-config")
         mcp_config = _build_mcp_config(selected, run_dir)
         if mcp_config is not None:
             enforcement_args.extend(["--mcp-config", str(mcp_config)])

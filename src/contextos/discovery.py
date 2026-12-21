@@ -131,25 +131,60 @@ def _discover_mcp_and_hooks(capabilities: list[Capability], home: Path, cwd: Pat
                 )
 
 
-def _discover_plugins(capabilities: list[Capability], home: Path, cwd: Path) -> None:
-    roots = (
-        ("user", home / ".claude" / "plugins"),
-        ("project", cwd / ".claude" / "plugins"),
-    )
-    for scope, root in roots:
-        if not root.is_dir():
+def _installed_plugins(home: Path) -> list[tuple[str, Path]]:
+    """Return (plugin id, install path) pairs from Claude Code's install registry."""
+    registry = home / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, dict):
+        return []
+    installed: list[tuple[str, Path]] = []
+    for plugin_id in sorted(plugins):
+        entries = plugins[plugin_id]
+        if not isinstance(entries, list):
             continue
-        for child in sorted(root.iterdir()):
-            if child.is_dir() and child.name != "cache":
-                capabilities.append(
-                    Capability(
-                        kind="plugin",
-                        name=child.name,
-                        scope=scope,
-                        path=str(child),
-                        source=str(root),
-                    )
-                )
+        for entry in entries:
+            install_path = entry.get("installPath") if isinstance(entry, dict) else None
+            if isinstance(install_path, str):
+                installed.append((plugin_id, Path(install_path)))
+                break
+    return installed
+
+
+def _project_plugin_dirs(cwd: Path) -> list[Path]:
+    root = cwd / ".claude" / "plugins"
+    if not root.is_dir():
+        return []
+    return [child for child in sorted(root.iterdir()) if child.is_dir() and child.name != "cache"]
+
+
+def _discover_plugins(capabilities: list[Capability], home: Path, cwd: Path) -> None:
+    # ~/.claude/plugins is Claude Code's internal store (cache, marketplaces,
+    # data, ...); its subdirectories are not plugins. Use the install registry.
+    for plugin_id, install_path in _installed_plugins(home):
+        capabilities.append(
+            Capability(
+                kind="plugin",
+                name=plugin_id.split("@", 1)[0],
+                scope="user",
+                path=str(install_path),
+                source="installed_plugins.json",
+                details={"id": plugin_id},
+            )
+        )
+    for plugin_dir in _project_plugin_dirs(cwd):
+        capabilities.append(
+            Capability(
+                kind="plugin",
+                name=plugin_dir.name,
+                scope="project",
+                path=str(plugin_dir),
+                source=str(plugin_dir.parent),
+            )
+        )
 
 
 def _discover_instructions(capabilities: list[Capability], cwd: Path) -> None:
@@ -204,16 +239,10 @@ def discover(home: Path | None = None, cwd: Path | None = None) -> Inventory:
     _add_skills(capabilities, cwd / ".claude" / "skills", "project")
     _add_commands_and_agents(capabilities, home / ".claude", "user")
     _add_commands_and_agents(capabilities, cwd / ".claude", "project")
-    for plugins_root in (home / ".claude" / "plugins", cwd / ".claude" / "plugins"):
-        if plugins_root.is_dir():
-            for plugin_dir in sorted(plugins_root.iterdir()):
-                if plugin_dir.is_dir() and plugin_dir.name != "cache":
-                    _add_skills(
-                        capabilities,
-                        plugin_dir / "skills",
-                        "plugin",
-                        plugin_dir.name,
-                    )
+    plugin_dirs = [(plugin_id.split("@", 1)[0], path) for plugin_id, path in _installed_plugins(home)]
+    plugin_dirs += [(path.name, path) for path in _project_plugin_dirs(cwd)]
+    for plugin_name, plugin_dir in plugin_dirs:
+        _add_skills(capabilities, plugin_dir / "skills", "plugin", plugin_name)
     _discover_mcp_and_hooks(capabilities, home, cwd)
     _discover_plugins(capabilities, home, cwd)
     _discover_instructions(capabilities, cwd)
