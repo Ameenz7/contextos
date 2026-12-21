@@ -75,7 +75,7 @@ contextos launch minimal --execute
 | `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile`. |
 | `bench` | Runs a profile and a baseline (default `full`) through `/context` and compares their real token counts. |
 | `launch` | Writes a run manifest and renders the launch command. Dry run unless you pass `--execute`. |
-| `doctor` | Checks Python, the Claude CLI and the config locations. |
+| `doctor` | Checks Python and the Claude CLI, and shows where the optional config lives. |
 
 Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
 
@@ -123,7 +123,7 @@ The launcher command is set in `.contextos/config.json` and supports `{profile}`
 
 ## Measured vs. estimated
 
-- **`bench`** reports Claude Code's own token counts. It runs the profile's exact launch arguments with `-p /context`, so it also counts what ContextOS can't inventory, like system tools, connectors and claude.ai-synced skills. Rows marked *(deferred)* load only when used and aren't part of the session-start total. Each result is saved in the run's manifest under `benchmark`.
+- **`bench`** reports Claude Code's own token counts. It runs the profile's exact launch arguments with `-p /context`, so it also counts what ContextOS can't inventory, like system tools, connectors and claude.ai-synced skills. Rows marked *(deferred)* load only when used and aren't part of the session-start total. Connectors load in the background, so `bench` probes each profile 3 times (`--runs N`), keeps the run with the most context loaded, and warns if the runs disagree by more than 5%. Each result is saved in the run's manifest under `benchmark`.
 - **`measure`** works offline. Counts and disk bytes are measured; character-based figures are labelled as estimates.
 - **Privacy.** Discovery records paths and metadata only. It never outputs MCP server arguments, hook commands or other config values.
 

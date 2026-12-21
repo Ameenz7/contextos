@@ -72,6 +72,35 @@ def run_context_probe(argv: list[str], env: dict[str, str], timeout: float = 120
     return report
 
 
+def loaded_tokens(report: dict[str, Any]) -> int:
+    """Everything the session loaded, including deferred rows the total leaves out."""
+    return sum(value for name, value in report["categories"].items() if name not in _NON_USAGE_CATEGORIES)
+
+
+def probe_repeatedly(
+    argv: list[str],
+    env: dict[str, str],
+    runs: int = 3,
+    timeout: float = 120,
+) -> dict[str, Any]:
+    """Probe several times and keep the run with the most context loaded.
+
+    claude.ai connectors and some MCP servers connect in the background, so a
+    single /context probe can run before they finish and under-report.
+    """
+    if runs < 1:
+        raise ValueError("runs must be at least 1")
+    reports = [run_context_probe(argv, env, timeout=timeout) for _ in range(runs)]
+    loaded = [loaded_tokens(report) for report in reports]
+    chosen = dict(reports[loaded.index(max(loaded))])
+    chosen["runs"] = [
+        {"total_tokens": report["total_tokens"], "loaded_tokens": value}
+        for report, value in zip(reports, loaded)
+    ]
+    chosen["variation_percent"] = round(100 * (max(loaded) - min(loaded)) / max(loaded), 1) if max(loaded) else 0.0
+    return chosen
+
+
 def record_benchmark(manifest: Path, report: dict[str, Any]) -> None:
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["benchmark"] = report
