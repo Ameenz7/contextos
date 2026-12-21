@@ -90,8 +90,9 @@ Claude Desktop can't start sessions with launch flags, so use `apply`. It writes
 From inside Claude Desktop (with the plugin installed):
 
 ```text
-/contextos:apply minimal        # new sessions in this folder start lean
-/contextos:reset                # undo
+/contextos:apply minimal                 # new sessions in this project folder start lean
+/contextos:apply minimal --scope user    # every folder; needed for sessions without a project folder
+/contextos:reset                         # undo (add --scope user if you used it)
 ```
 
 Or from a terminal:
@@ -131,7 +132,7 @@ Favorites are saved in `~/.config/contextos/favorites.json` and work in every pr
 { "name": "work", "include": ["instruction:*", "@favorites", "mcp_server:github"] }
 ```
 
-After changing favorites, run `apply` again. `connector:*` keeps all claude.ai connectors; they can't be kept one by one. Synced plugins and single `bundled:` items work with `apply`, but not with `launch`.
+After changing favorites, run `apply` again. In Claude Desktop you can keep connectors one by one by ID (`favorites available` shows their tools). In the terminal, keeping any connector keeps all of them. Synced plugins and single `bundled:` items work with `apply`, but not with `launch`.
 
 ### How apply works
 
@@ -141,11 +142,15 @@ After changing favorites, run `apply` again. `connector:*` keeps all claude.ai c
 | User, synced and built-in skills | `skillOverrides: {"name": "off"}` |
 | MCP servers | `deniedMcpServers` |
 | claude.ai connectors | `disableClaudeAiConnectors: true` |
+| Servers and connectors that Claude Desktop adds itself | `permissions.deny: ["mcp__name"]` |
 
 - It reads Claude Code's own `/context` to find what loads, so it sees synced plugins, synced skills and connectors that `inventory` can't.
 - ContextOS stays enabled, so `/contextos:reset` always works.
 - `reset` restores only the entries `apply` changed, and leaves the rest of your settings alone. Applying a different profile resets first.
 - Built-in skills are also slash commands (`/init`, `/code-review`, `/loop`...). `minimal` turns them off. Add `"bundled:*"` to a profile to keep them.
+- **Desktop sessions without a project folder** each get a new temporary folder, so a per-folder profile would never be used. There, use `--scope user`.
+- Claude Desktop adds its own servers (browser pane, artifacts, session tools) and names connectors by ID. The terminal can't see them, so `apply` reads their names from your recent Desktop session logs. Open one Desktop session first, and run `apply` again if you add a connector. `desktop:*` keeps Desktop's own servers; `minimal` turns them off.
+- The printed token numbers are measured in the terminal. Run `/context` in a new Desktop session for its number.
 - `apply` doesn't change the session you're in. Start a new one.
 
 ## Commands
@@ -208,7 +213,7 @@ contextos launch coding --execute
 ```
 
 **Selector rules**
-- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, `bundled` and `connector` (claude.ai connectors, for `apply`).
+- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, `bundled`, `connector` (claude.ai connectors) and `desktop` (Claude Desktop's own servers). The last two are for `apply`.
 - Patterns are shell-style wildcards: `skill:*` keeps all skills, and `skill:git-*` keeps skills whose names start with `git-`. A bare `*` keeps everything.
 - `exclude` removes matches after `include`. For example, `"include": ["*"], "exclude": ["mcp_server:*"]` keeps everything except MCP servers.
 - `bundled:*` keeps Claude Code's built-in skills, which isolated profiles turn off otherwise.

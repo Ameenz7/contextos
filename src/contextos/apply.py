@@ -4,7 +4,8 @@
 does read the same settings files as the CLI, so `apply` writes a profile into
 them instead: unselected plugins are disabled, unselected skills are turned off
 with `skillOverrides`, unselected MCP servers are denied, and claude.ai
-connectors are turned off. Every new session that reads those settings, in
+connectors are turned off. Servers that the Desktop app injects ignore those
+MCP settings, so their tools are removed with `permissions.deny` rules. Every new session that reads those settings, in
 the terminal or in Desktop, starts lean. `reset` restores exactly the entries
 `apply` changed.
 """
@@ -22,6 +23,7 @@ from typing import Any
 
 from .bench import loaded_tokens, parse_context_report, parse_token_count
 from .config import user_config_dir
+from .desktop import desktop_servers, is_connector_id, is_scratch_folder
 from .discovery import discover
 from .launch import _is_unrestricted, _list_plugin_entries
 from .models import Capability, Inventory
@@ -84,7 +86,8 @@ def describe_items(capabilities: list[Capability], report_text: str) -> list[dic
             "source": capability.scope,
             "tokens": tokens.get(f"plugin:{capability.name}" if capability.kind == "plugin" else capability.name)
             if capability.kind in {"plugin", "skill", "bundled"}
-            else None,
+            else capability.details.get("tokens"),
+            "tools": capability.details.get("tools", [])[:4],
         }
         for capability in capabilities
     ]
@@ -101,14 +104,14 @@ def available_items(
     home = home or Path.home()
     executable = executable or find_claude()
     text = _probe(cwd, executable, timeout)
-    capabilities = live_capabilities(text, _list_plugin_entries(executable), discover(home=home, cwd=cwd))
+    capabilities = live_capabilities(text, _list_plugin_entries(executable), discover(home=home, cwd=cwd), desktop_servers(home))
     items: dict[str, dict[str, Any]] = {}
     for scope in SCOPES:
         for item in (read_state(scope, cwd, home) or {}).get("off", []):
             items[item["selector"]] = item
     for item in describe_items(capabilities, text):
         items.setdefault(item["selector"], item)
-    order = {"plugin": 0, "connector": 1, "mcp_server": 2, "bundled": 3, "skill": 4}
+    order = {"plugin": 0, "connector": 1, "mcp_server": 2, "desktop": 3, "bundled": 4, "skill": 5}
     return sorted(items.values(), key=lambda item: (order.get(item["selector"].split(":", 1)[0], 9), item["selector"]))
 
 
@@ -191,6 +194,7 @@ def live_capabilities(
     report_text: str,
     plugin_entries: list[dict[str, Any]],
     inventory: Inventory,
+    desktop: dict[str, dict[str, Any]] | None = None,
 ) -> list[Capability]:
     """Everything a session loads, as Claude Code itself reports it."""
     capabilities: list[Capability] = []
@@ -215,8 +219,20 @@ def live_capabilities(
         if server.startswith(_CONNECTOR_PREFIX):
             continue
         capabilities.append(Capability(kind="mcp_server", name=server, scope="mcp"))
+    known = {_tool_prefix(server) for server in servers}
+    plugin_prefixes = tuple(f"plugin_{entry['id'].split('@', 1)[0]}_" for entry in plugin_entries if isinstance(entry.get("id"), str))
+    for server, details in sorted((desktop or {}).items()):
+        # Servers of installed plugins follow that plugin's setting.
+        if server in known or server.startswith(_CONNECTOR_PREFIX) or (plugin_prefixes and server.startswith(plugin_prefixes)):
+            continue
+        kind = "connector" if is_connector_id(server) else "desktop"
+        capabilities.append(Capability(kind=kind, name=server, scope="Claude Desktop", details=details))
     capabilities.append(Capability(kind="connector", name="claude.ai", scope="claude.ai"))
     return capabilities
+
+
+def _tool_prefix(server: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", server)
 
 
 def plan_settings(profile: Profile, capabilities: list[Capability]) -> dict[str, Any]:
@@ -233,8 +249,16 @@ def plan_settings(profile: Profile, capabilities: list[Capability]) -> dict[str,
     servers = [{"serverName": capability.name} for capability in off if capability.kind == "mcp_server"]
     if servers:
         changes["deniedMcpServers"] = servers
-    if any(capability.kind == "connector" for capability in off):
+    connectors = [capability for capability in capabilities if capability.kind == "connector"]
+    if connectors and not any(id(capability) in selected for capability in connectors):
         changes["disableClaudeAiConnectors"] = True
+    deny = [
+        f"mcp__{_tool_prefix(capability.name)}"
+        for capability in off
+        if capability.kind in {"mcp_server", "desktop"} or (capability.kind == "connector" and is_connector_id(capability.name))
+    ]
+    if deny:
+        changes["permissions"] = {"deny": deny}
     return changes
 
 
@@ -261,6 +285,17 @@ def _merge(settings: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
         added = [entry for entry in changes["deniedMcpServers"] if entry not in current]
         current.extend(added)
         undo["deniedMcpServers"] = {"existed": existed, "added": added}
+    if "permissions" in changes:
+        permissions_existed = isinstance(settings.get("permissions"), dict)
+        if not permissions_existed:
+            settings["permissions"] = {}
+        permissions = settings["permissions"]
+        deny_existed = isinstance(permissions.get("deny"), list)
+        if not deny_existed:
+            permissions["deny"] = []
+        rules = [rule for rule in changes["permissions"]["deny"] if rule not in permissions["deny"]]
+        permissions["deny"].extend(rules)
+        undo["permissions"] = {"existed": permissions_existed, "deny_existed": deny_existed, "added": rules}
     if "disableClaudeAiConnectors" in changes:
         undo["disableClaudeAiConnectors"] = {
             "present": "disableClaudeAiConnectors" in settings,
@@ -289,6 +324,16 @@ def _unmerge(settings: dict[str, Any], undo: dict[str, Any]) -> None:
                 current.remove(entry)
         if not current and not undo["deniedMcpServers"]["existed"]:
             del settings["deniedMcpServers"]
+    permissions = settings.get("permissions")
+    if "permissions" in undo and isinstance(permissions, dict):
+        if isinstance(permissions.get("deny"), list):
+            for rule in undo["permissions"]["added"]:
+                if rule in permissions["deny"]:
+                    permissions["deny"].remove(rule)
+            if not permissions["deny"] and not undo["permissions"]["deny_existed"]:
+                del permissions["deny"]
+        if not permissions and not undo["permissions"]["existed"]:
+            del settings["permissions"]
     if "disableClaudeAiConnectors" in undo:
         previous = undo["disableClaudeAiConnectors"]
         if previous["present"]:
@@ -339,6 +384,12 @@ def apply_profile(
     cwd = cwd or Path.cwd()
     home = home or Path.home()
     target = settings_path(scope, cwd, home)
+    if scope == "project" and is_scratch_folder(cwd):
+        raise ValueError(
+            "this is a temporary Claude Desktop folder and every new session gets a different one, "
+            "so a profile applied here would never be used. Use --scope user to apply it to every folder, "
+            "or open a project folder in Desktop first"
+        )
     if not dry_run:
         reset_profile(scope, cwd, home)
     if _is_unrestricted(profile):
@@ -346,7 +397,7 @@ def apply_profile(
     executable = executable or find_claude()
     before_text = _probe(cwd, executable, timeout)
     plugin_entries = _list_plugin_entries(executable)
-    capabilities = live_capabilities(before_text, plugin_entries, discover(home=home, cwd=cwd))
+    capabilities = live_capabilities(before_text, plugin_entries, discover(home=home, cwd=cwd), desktop_servers(home))
     changes = plan_settings(profile, capabilities)
     kept = {id(item) for item in select_capabilities(Inventory(capabilities=capabilities), profile)}
     off = [item for item in capabilities if id(item) not in kept]
@@ -355,6 +406,7 @@ def apply_profile(
         "scope": scope,
         "settings_path": str(target),
         "changes": changes,
+        "desktop_off": [item for item in describe_items(off, before_text) if item["source"] == "Claude Desktop"],
         "dry_run": dry_run,
         "before": _summary(parse_context_report(before_text)),
     }

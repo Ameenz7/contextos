@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+### Fixed
+- `apply` now works in Claude Desktop sessions. Desktop injects its own MCP servers and connectors, which ignore `deniedMcpServers` and `disableClaudeAiConnectors`. Their names are now read from recent Desktop session logs and turned off with `permissions.deny`.
+- `apply` refuses to write into a temporary Desktop scratch folder, where no later session would use it, and points to `--scope user`.
+- Token numbers from `apply` are labelled as terminal measurements.
+
+### Added
+- `desktop` selector kind for Claude Desktop's own servers, and per-connector selection in Desktop.
+
 ## 1.2.0
 
 ### Added

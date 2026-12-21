@@ -20,6 +20,7 @@ KINDS = (
     "knowledge",
     "bundled",
     "connector",
+    "desktop",
 )
 
 
