@@ -5,11 +5,11 @@ import stat
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from contextos.bench import compare_reports, parse_context_report, parse_token_count
+from contextos.bench import compare_reports, loaded_tokens, parse_context_report, parse_token_count
 from contextos.cli import main
 
 REPORT = """## Context Usage
@@ -34,7 +34,11 @@ REPORT = """## Context Usage
 | demo | User | ~220 |
 """
 
-FULL = REPORT.format(total="23.2k", mcp="| MCP tools | 678 | 0.1% |\n", skills="8.3k")
+FULL = REPORT.format(
+    total="23.2k",
+    mcp="| MCP tools | 678 | 0.1% |\n| MCP tools (deferred) | 40.9k | 4.1% |\n",
+    skills="8.3k",
+)
 MINIMAL = REPORT.format(total="11.5k", mcp="", skills="92")
 
 FAKE_CLAUDE = """#!{python}
@@ -44,8 +48,21 @@ if args[:2] == ["plugin", "list"]:
     print("[]")
     raise SystemExit(0)
 reports = json.load(open({reports!r}))
-print(reports["minimal" if "--strict-mcp-config" in args else "full"])
+if "--strict-mcp-config" in args:
+    print(reports["minimal"])
+else:
+    # Simulate connectors that sometimes finish loading after /context runs.
+    counter = {reports!r} + ".calls"
+    try:
+        calls = int(open(counter).read())
+    except OSError:
+        calls = 0
+    open(counter, "w").write(str(calls + 1))
+    sequence = reports.get("full_sequence", ["full"])
+    print(reports[sequence[calls % len(sequence)]])
 """
+
+FULL_PARTIAL = REPORT.format(total="22.5k", mcp="| MCP tools (deferred) | 4k | 0.4% |\n", skills="8.3k")
 
 
 class ParseTests(unittest.TestCase):
@@ -74,7 +91,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(comparison["percent_saved"], 50.4)
 
 
-class BenchCliTests(unittest.TestCase):
+class CliTestCase(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         root = Path(self.tempdir.name)
@@ -83,8 +100,9 @@ class BenchCliTests(unittest.TestCase):
         self.bin = root / "bin"
         for path in (self.home, self.cwd, self.bin):
             path.mkdir()
-        reports = root / "reports.json"
-        reports.write_text(json.dumps({"full": FULL, "minimal": MINIMAL}), encoding="utf-8")
+        self.reports = root / "reports.json"
+        self.write_reports({"full": FULL, "minimal": MINIMAL})
+        reports = self.reports
         fake = self.bin / "claude"
         fake.write_text(FAKE_CLAUDE.format(python=sys.executable, reports=str(reports)), encoding="utf-8")
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
@@ -95,13 +113,20 @@ class BenchCliTests(unittest.TestCase):
         os.chdir(self.old_cwd)
         self.tempdir.cleanup()
 
-    def run_cli(self, args):
+    def write_reports(self, reports):
+        self.reports.write_text(json.dumps(reports), encoding="utf-8")
+
+    def run_cli(self, args, path=None):
         output = io.StringIO()
-        path = f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"
-        with patch("pathlib.Path.home", return_value=self.home), patch.dict(os.environ, {"PATH": path}), redirect_stdout(output):
+        errors = io.StringIO()
+        path = path or f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"
+        with patch("pathlib.Path.home", return_value=self.home), patch.dict(os.environ, {"PATH": path}), redirect_stdout(output), redirect_stderr(errors):
             return_code = main(args)
+        self.stderr = errors.getvalue()
         return return_code, output.getvalue()
 
+
+class BenchCliTests(CliTestCase):
     def test_bench_compares_profiles_and_records_manifests(self):
         return_code, output = self.run_cli(["bench", "minimal", "--json"])
         self.assertEqual(return_code, 0)
@@ -120,6 +145,45 @@ class BenchCliTests(unittest.TestCase):
         return_code, output = self.run_cli(["bench", "minimal"])
         self.assertEqual(return_code, 0)
         self.assertIn("minimal saves 11,700 tokens (50.4%)", output)
+
+    def test_bench_keeps_the_run_with_most_context_and_warns(self):
+        self.write_reports({"full": FULL, "full_partial": FULL_PARTIAL, "minimal": MINIMAL,
+                            "full_sequence": ["full_partial", "full", "full_partial"]})
+        return_code, output = self.run_cli(["bench", "minimal", "--json"])
+        self.assertEqual(return_code, 0)
+        baseline = json.loads(output)["baseline"]
+        self.assertEqual(baseline["total_tokens"], 23_200)
+        self.assertEqual([run["total_tokens"] for run in baseline["runs"]], [22_500, 23_200, 22_500])
+        self.assertGreater(baseline["variation_percent"], 0)
+        self.assertIn("warning: full varied", self.stderr)
+        self.assertNotIn("warning: minimal", self.stderr)
+
+    def test_bench_runs_option(self):
+        self.write_reports({"full": FULL, "full_partial": FULL_PARTIAL, "minimal": MINIMAL,
+                            "full_sequence": ["full_partial", "full"]})
+        _, output = self.run_cli(["bench", "minimal", "--runs", "1", "--json"])
+        self.assertEqual(len(json.loads(output)["baseline"]["runs"]), 1)
+        self.assertEqual(json.loads(output)["baseline"]["total_tokens"], 22_500)
+        self.assertEqual(self.stderr, "")
+        self.assertEqual(self.run_cli(["bench", "minimal", "--runs", "0"])[0], 2)
+
+    def test_loaded_tokens_includes_deferred_rows(self):
+        report = {"categories": {"Skills": 100, "MCP tools (deferred)": 900, "Free space": 5000}}
+        self.assertEqual(loaded_tokens(report), 1000)
+
+
+class DoctorTests(CliTestCase):
+    def test_doctor_passes_without_optional_config(self):
+        return_code, output = self.run_cli(["doctor"])
+        self.assertEqual(return_code, 0)
+        self.assertIn("project_config: not set, optional", output)
+
+    def test_doctor_fails_without_claude(self):
+        empty = Path(self.tempdir.name) / "empty-bin"
+        empty.mkdir()
+        return_code, output = self.run_cli(["doctor"], path=str(empty))
+        self.assertEqual(return_code, 1)
+        self.assertIn("claude_cli: missing", output)
 
 
 if __name__ == "__main__":
