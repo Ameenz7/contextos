@@ -1,0 +1,17 @@
+{
+  "name": "contextos",
+  "description": "ContextOS local-first context orchestration for Claude Code.",
+  "owner": {
+    "name": "Ameenz7"
+  },
+  "plugins": [
+    {
+      "name": "contextos",
+      "source": {
+        "source": "github",
+        "repo": "Ameenz7/contextos"
+      },
+      "description": "Local-first context orchestration for Claude Code."
+    }
+  ]
+}
