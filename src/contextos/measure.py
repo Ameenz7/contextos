@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from .models import Capability, Inventory
 
-_KINDS = ("skill", "mcp_server", "plugin", "hook", "instruction", "knowledge")
+_KINDS = ("skill", "command", "agent", "mcp_server", "plugin", "hook", "instruction", "knowledge")
 
 
 def measure_inventory(inventory: Inventory, selected: list[Capability] | None = None) -> dict:
