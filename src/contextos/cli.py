@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .bench import compare_reports, record_benchmark, run_context_probe
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
 from .launch import (
@@ -107,10 +108,7 @@ def _cmd_launch(args) -> int:
     inventory = discover()
     profiles = load_profiles()
     profile = get_profile(args.profile, profiles)
-    config = load_config()
-    launcher = config.get("launcher", {})
-    default_command = launcher.get("command", "claude") if isinstance(launcher, dict) else "claude"
-    command = args.command or default_command
+    command = _launcher_command(args)
     plan = build_launch_plan(profile, inventory, command)
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(profile.name)
     manifest, argv, env = materialize_launch_plan(
@@ -144,6 +142,58 @@ def _cmd_launch(args) -> int:
         )
     if args.execute:
         return execute_launch_plan(argv, env)
+    return 0
+
+
+def _launcher_command(args) -> str:
+    launcher = load_config().get("launcher", {})
+    default_command = launcher.get("command", "claude") if isinstance(launcher, dict) else "claude"
+    return args.command or default_command
+
+
+def _benchmark_profile(name, inventory, profiles, command, timeout):
+    profile = get_profile(name, profiles)
+    plan = build_launch_plan(profile, inventory, command)
+    manifest, argv, env = materialize_launch_plan(plan, default_run_dir(profile.name), require_enforcement=True)
+    report = run_context_probe(argv, env, timeout=timeout)
+    record_benchmark(manifest, report)
+    return manifest, report
+
+
+def _cmd_bench(args) -> int:
+    inventory = discover()
+    profiles = load_profiles()
+    command = _launcher_command(args)
+    baseline_manifest, baseline = _benchmark_profile(args.baseline, inventory, profiles, command, args.timeout)
+    profile_manifest, candidate = _benchmark_profile(args.profile, inventory, profiles, command, args.timeout)
+    comparison = compare_reports(baseline, candidate)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "baseline": {"profile": args.baseline, "manifest": str(baseline_manifest), **baseline},
+                    "profile": {"profile": args.profile, "manifest": str(profile_manifest), **candidate},
+                    "comparison": comparison,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    width = max([len("Category"), *(len(row["category"]) for row in comparison["rows"])])
+    print(f"{'Category':{width}}  {args.baseline:>10}  {args.profile:>10}  {'delta':>8}")
+    for row in comparison["rows"]:
+        print(f"{row['category']:{width}}  {row['baseline']:>10,}  {row['profile']:>10,}  {row['delta']:>+8,}")
+    print(
+        f"{'Total':{width}}  {comparison['baseline_total']:>10,}  "
+        f"{comparison['profile_total']:>10,}  {-comparison['tokens_saved']:>+8,}"
+    )
+    print(
+        f"{args.profile} saves {comparison['tokens_saved']:,} tokens "
+        f"({comparison['percent_saved']}%) at session start compared with {args.baseline}."
+    )
+    if any("(deferred)" in row["category"] for row in comparison["rows"]):
+        print("Deferred rows load only on demand and are not part of the total.")
+    print(f"Manifests: {baseline_manifest} {profile_manifest}")
     return 0
 
 
@@ -215,6 +265,17 @@ def build_parser() -> argparse.ArgumentParser:
     launch_parser.add_argument("--run-dir", help="directory for the launch manifest")
     launch_parser.add_argument("--json", action="store_true", help="emit JSON")
     launch_parser.set_defaults(func=_cmd_launch)
+
+    bench_parser = subparsers.add_parser(
+        "bench",
+        help="compare a profile's real session-start context with a baseline using /context",
+    )
+    bench_parser.add_argument("profile", help="profile name")
+    bench_parser.add_argument("--baseline", default="full", help="profile to compare against (default: full)")
+    bench_parser.add_argument("--command", help="launcher command, as for launch")
+    bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
+    bench_parser.add_argument("--json", action="store_true", help="emit JSON")
+    bench_parser.set_defaults(func=_cmd_bench)
 
     doctor_parser = subparsers.add_parser("doctor", help="check local prerequisites")
     doctor_parser.add_argument("--json", action="store_true", help="emit JSON")
