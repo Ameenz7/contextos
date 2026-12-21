@@ -21,11 +21,13 @@
 
 **Claude Desktop feels full before you even start?** Every plugin, skill and connector you add is loaded into every new session, whether you need it or not. ContextOS turns off what you don't use, and keeps what you do.
 
-<p align="center">
-  <img src="assets/desktop-before-after.svg" alt="Claude Desktop session start: 65.3k tokens before, 18.9k tokens after, 71% less" width="860">
-</p>
+**62.8k → 18.9k tokens** before you type anything. That's **70% less**, in Claude Desktop:
 
-<sub>Chart of two real `/context` reports from Claude Desktop on one Linux computer. Another ~108k tokens of on-demand connector and app tools were removed too. Your numbers depend on what you have installed.</sub>
+| Before | After `/contextos:apply minimal` |
+|:---:|:---:|
+| <img src="assets/desktop-before.png" alt="Claude Desktop /context before: 62.8K of 400K tokens, including 20.6K of MCP tools and 9K of skills, plus 70.7K of deferred MCP tools" width="420"> | <img src="assets/desktop-after.png" alt="Claude Desktop /context after: 18.9K of 400K tokens, with no MCP tools and 400 tokens of skills" width="420"> |
+
+<sub>Real `/context` screenshots from new Claude Desktop sessions on one Linux computer. Another 70.7k tokens of on-demand ("deferred") connector and app tools are gone too. Your numbers depend on what you have installed.</sub>
 
 ## Set it up in Claude Desktop
 
