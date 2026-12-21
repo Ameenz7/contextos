@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">ContextOS</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16213A"/>
+      <stop offset="1" stop-color="#0B1222"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- context window: open ring, gap on the right -->
+  <circle cx="256" cy="256" r="148" fill="none" stroke="url(#ring)" stroke-width="40"
+          stroke-linecap="round" stroke-dasharray="737 193" transform="rotate(38 256 256)"/>
+  <!-- loaded context: two selected layers, one left out -->
+  <rect x="176" y="199" width="212" height="30" rx="15" fill="#2DD4BF"/>
+  <rect x="176" y="241" width="148" height="30" rx="15" fill="#2DD4BF" fill-opacity="0.75"/>
+  <rect x="176" y="283" width="88" height="30" rx="15" fill="#475569"/>
+</svg>
