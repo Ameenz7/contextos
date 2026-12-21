@@ -245,14 +245,20 @@ def _cmd_apply(args) -> int:
     print(f"{verb} profile {profile.name} to {result['settings_path']}")
     for line in _describe_changes(result["changes"]):
         print(f"  {line}")
+    desktop_off = result["desktop_off"]
+    if desktop_off:
+        names = ", ".join(item["selector"] for item in desktop_off)
+        print(f"  Claude Desktop servers and connectors off ({len(desktop_off)}): {names}")
     before = result["before"]
     after = result.get("after")
     if after:
         saved = before["session_start_tokens"] - after["session_start_tokens"]
         print(
-            f"Session start: {before['session_start_tokens']:,} -> {after['session_start_tokens']:,} tokens "
+            f"Session start, measured in the terminal: {before['session_start_tokens']:,} -> {after['session_start_tokens']:,} tokens "
             f"({saved:,} saved). Everything loaded: {before['loaded_tokens']:,} -> {after['loaded_tokens']:,}."
         )
+        if desktop_off:
+            print("Claude Desktop loads more than the terminal, so run /context in a new Desktop session for its number.")
     if not result["dry_run"]:
         where = "this folder" if args.scope == "project" else "every folder"
         print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if args.scope == "user" else ""))
@@ -263,7 +269,8 @@ def _print_items(items, favorites) -> None:
     for number, item in enumerate(items, 1):
         mark = "*" if item["selector"] in favorites else " "
         tokens = f"~{item['tokens']:,} tokens" if item["tokens"] else ""
-        print(f"{number:3} {mark} {item['selector']:36} {item['source']:16} {tokens}".rstrip())
+        tools = f"({', '.join(item['tools'])}...)" if item.get("tools") else ""
+        print(f"{number:3} {mark} {item['selector']:48} {item['source']:16} {tokens} {tools}".rstrip())
 
 
 def _pick_favorites(items, favorites) -> list[str]:

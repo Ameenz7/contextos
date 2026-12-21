@@ -128,6 +128,7 @@ class ParseAndPlanTests(unittest.TestCase):
             "deniedMcpServers": [{"serverName": "github"}],
             "disableClaudeAiConnectors": False,
         }
+        original["permissions"]["deny"] = ["mcp__github", "Read(.env)"]
         settings = json.loads(json.dumps(original))
         changes = plan_settings(Profile(name="minimal", include=["instruction:*"]), capabilities())
         undo = _merge(settings, changes)
@@ -184,13 +185,13 @@ class ApplyCommandTests(ApplyTestCase):
 
         code, output = self.run_cli(["apply", "minimal"])
         self.assertEqual(code, 0)
-        self.assertIn("Session start: 20,000 -> 9,000 tokens (11,000 saved)", output)
+        self.assertIn("Session start, measured in the terminal: 20,000 -> 9,000 tokens (11,000 saved)", output)
         self.assertIn("claude.ai connectors off", output)
         settings = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertEqual(settings["skillOverrides"]["docs"], "off")
         self.assertFalse(settings["enabledPlugins"]["superpowers@synced"])
         self.assertNotIn("contextos@contextos", settings["enabledPlugins"])
-        self.assertEqual(settings["permissions"], original["permissions"])
+        self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"], "deny": ["mcp__github"]})
         self.assertEqual(read_state("project", self.cwd, self.home)["profile"], "minimal")
 
         code, output = self.run_cli(["reset"])
