@@ -1,97 +1,93 @@
-# ContextOS
+<p align="center">
+  <img src="assets/banner.svg" alt="ContextOS: load only the context each Claude Code session needs" width="100%">
+</p>
 
-ContextOS is a local-first context orchestration layer for Claude Code. It inventories installed skills, MCP servers, plugins, hooks, project instructions, and reusable knowledge; measures what can be measured; and helps launch Claude Code with a task-appropriate session profile.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2DD4BF?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-2DD4BF?style=flat-square" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/dependencies-none-2DD4BF?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/Claude%20Code-plugin-2DD4BF?style=flat-square" alt="Claude Code plugin">
+</p>
 
-ContextOS ships as both a stdlib-only Python CLI and a native Claude Code plugin. It does not replace Claude Code's native capabilities and does not attempt to unload plugins or connectors after a session starts.
+---
 
-## Claude Code plugin
+Every skill, plugin, MCP server and instruction file you install is added to the context of **every** Claude Code session, even when the task doesn't need it. ContextOS lets you choose what each session loads:
 
-The repository root is a native plugin named `contextos`.
-
-Validate and load it for one session:
-
-```bash
-claude plugin validate /path/to/contextos
-claude --plugin-dir /path/to/contextos
-```
-
-For a persistent install from GitHub in a terminal session, use Claude Code v2.1.337 or later:
-
-```text
-/plugin install Ameenz7/contextos
-```
-
-Or install through the repository marketplace on Claude Code v2.1.275 or later:
+1. **Inventory** what is installed: skills, commands, agents, hooks, plugins, MCP servers, instructions and knowledge files.
+2. **Profile** what a task needs, such as `minimal`, `docs`, or anything you define.
+3. **Bench** the real saving with Claude Code's own `/context` report.
+4. **Launch** Claude Code with only that profile, enforced with native CLI flags.
 
 ```text
-/plugin install contextos --marketplace Ameenz7/contextos
+$ contextos bench minimal
+Category                       full     minimal     delta
+System prompt                 2,800       1,900      -900
+MCP tools                       678           0      -678
+MCP tools (deferred)         40,900           0   -40,900
+Skills                        8,300          92    -8,208
+Messages                      4,800       1,100    -3,700
+Total                        26,500      11,800   -14,700
+minimal saves 14,700 tokens (55.5%) at session start compared with full.
 ```
 
-The plugin provides:
-
-- `/contextos:context` for guided context orchestration.
-- `/contextos:inventory`, `/contextos:measure`, and `/contextos:launch` commands.
-- `@agent-contextos:context-auditor` for context audits.
-- A `contextos` executable on `PATH` while the plugin is enabled.
-- A `SessionStart` hook that prints a concise inventory summary.
-
-## Non-goals
-
-- Removing Claude's internal system prompt.
-- Controlling server-side prompt-cache policy or subscription usage.
-- Dynamically unloading every plugin after launch.
-- Measuring hidden context components that Claude Code does not expose.
-- Promising fixed token savings before benchmarking a real installation.
-
-## Requirements
-
-- Python 3.10 or newer.
-- Claude Code on Linux, macOS, or WSL for actual sessions.
+<sub>Measured on one real installation. Your numbers depend on what you have installed, which is why `bench` exists.</sub>
 
 ## Install
 
+**As a Claude Code plugin** (adds slash commands, an audit agent, and the `contextos` CLI on `PATH`):
+
+```text
+/plugin install Ameenz7/contextos                              # Claude Code v2.1.337+
+/plugin install contextos --marketplace Ameenz7/contextos      # Claude Code v2.1.275+
+```
+
+**As a standalone CLI** (Python 3.10+, no dependencies):
+
 ```bash
+git clone https://github.com/Ameenz7/contextos && cd contextos
 python -m pip install -e .
 ```
 
-For development without installing, use `PYTHONPATH=src`.
+**To try it without installing:**
+
+```bash
+claude --plugin-dir /path/to/contextos           # load the plugin for one session
+PYTHONPATH=src python -m contextos inventory     # run the CLI from the checkout
+```
 
 ## Quickstart
 
 ```bash
-contextos init
-contextos inventory
-contextos profiles
-contextos measure --profile minimal
-contextos bench minimal
-contextos launch minimal
-```
-
-Without installing:
-
-```bash
-PYTHONPATH=src python -m contextos inventory --json
+contextos init                 # create .contextos/config.json and a minimal profile
+contextos inventory            # see what's installed
+contextos bench minimal        # measure the saving against `full`
+contextos launch minimal       # preview the launch command (dry run)
+contextos launch minimal --execute
 ```
 
 ## Commands
 
-- `init`: create `.contextos/config.json` and a project `minimal` profile.
-- `inventory`: discover capabilities and report paths, scopes, and counts.
-- `profiles`: list built-in and custom profiles.
-- `measure`: report measured counts and disk bytes separately from estimates.
-- `bench`: start Claude Code with a profile and a baseline (default `full`), capture `/context` from each, and report the real token difference by category. Results are saved in each run's manifest under `benchmark`.
-- `launch`: write a launch manifest and render a launcher command. Dry-run is the default; pass `--execute` to run the command.
-- `doctor`: check Python, the Claude CLI, and ContextOS config locations.
+| Command | What it does |
+|---|---|
+| `init` | Creates `.contextos/config.json` and a project `minimal` profile. |
+| `inventory` | Lists discovered capabilities with their kind, scope and path. Add `--json` for JSON output. |
+| `profiles` | Lists built-in and custom profiles. |
+| `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile`. |
+| `bench` | Runs a profile and a baseline (default `full`) through `/context` and compares their real token counts. |
+| `launch` | Writes a run manifest and renders the launch command. Dry run unless you pass `--execute`. |
+| `doctor` | Checks Python, the Claude CLI and the config locations. |
+
+Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
 
 ## Profiles
 
-Built-in profiles:
+| Profile | Loads |
+|---|---|
+| `full` | Everything discovered, launched normally. |
+| `minimal` | Project instructions and knowledge files only. |
+| `instructions-only` | Project instructions only. |
 
-- `full`: all discovered capabilities.
-- `minimal`: project instructions and reusable knowledge only.
-- `instructions-only`: project instructions only.
-
-Custom profiles live in `.contextos/profiles/*.json` or `~/.config/contextos/profiles/*.json`. Project profiles override user profiles with the same name.
+Define your own in `.contextos/profiles/*.json` (project) or `~/.config/contextos/profiles/*.json` (user). A project profile overrides a user profile with the same name.
 
 ```json
 {
@@ -102,81 +98,56 @@ Custom profiles live in `.contextos/profiles/*.json` or `~/.config/contextos/pro
 }
 ```
 
-Selectors use `kind:pattern`; `*` selects everything. Supported kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, and `bundled`.
+Selectors use `kind:pattern`, and `*` matches everything. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge` and `bundled`.
 
-## Launch enforcement
+## How launch enforcement works
 
-`contextos launch PROFILE` writes `.contextos/runs/<timestamp>-<profile>/manifest.json` containing the selected capabilities, measurements, and exact launch arguments.
+`contextos launch PROFILE` writes `.contextos/runs/<timestamp>-<profile>/manifest.json`, which records the selected capabilities, measurements and exact arguments. A profile that selects everything launches Claude Code unchanged. Any other profile is isolated using Claude Code's own flags:
 
-- `full` and other unrestricted profiles launch Claude Code normally.
-- Isolated profiles disable the original user, project, and local setting sources with `--setting-sources ""` and explicitly load only selected capabilities:
-  - selected skills, commands, agents, and hooks are copied into a session-only plugin named `contextos-session-<profile>`;
-  - selected MCP servers are written to a private `mcp.json` and passed with `--mcp-config`;
-  - selected instructions and knowledge are appended with `--append-system-prompt-file`;
-  - auto memory is disabled, and bundled skills are disabled unless the profile includes `bundled:*`;
-  - non-builtin plugins are enabled or disabled through `enabledPlugins`; builtin plugins are preserved.
-- `--execute` requires successful plugin introspection. If Claude Code is missing or its plugin list cannot be read, launch stops instead of starting with incomplete enforcement.
+| What | How |
+|---|---|
+| Your settings files | Ignored with `--setting-sources ""`. A generated file is passed with `--settings` instead. |
+| Skills, commands, agents, hooks | Copied into a session-only plugin, `contextos-session-<profile>`, loaded with `--plugin-dir`. |
+| MCP servers | Selected servers go in a private `mcp.json` passed with `--mcp-config`. `--strict-mcp-config` blocks all others, including `~/.claude.json` servers and connectors. |
+| Installed plugins | Turned on or off with `enabledPlugins`. Built-in plugins are left alone. |
+| Instructions and knowledge | Appended with `--append-system-prompt-file`. |
+| Auto memory, bundled skills | Turned off, unless the profile includes `bundled:*`. |
 
-The rendered command supports `{profile}`, `{manifest}`, and `{run_dir}` placeholders. The environment also receives `CONTEXTOS_PROFILE`, `CONTEXTOS_MANIFEST`, `CONTEXTOS_RUN_DIR`, and the generated settings, session plugin, MCP config, and prompt file paths when present.
+`--execute` refuses to start if it can't read `claude plugin list`, so a session never starts with partial enforcement. Review the rendered command before running it.
 
-Set the launcher command in `.contextos/config.json`:
+The launcher command is set in `.contextos/config.json` and supports `{profile}`, `{manifest}` and `{run_dir}` placeholders. The launched process receives `CONTEXTOS_PROFILE`, `CONTEXTOS_MANIFEST`, `CONTEXTOS_RUN_DIR`, and the paths of any generated files.
 
 ```json
-{
-  "version": 1,
-  "launcher": {
-    "command": "claude"
-  }
-}
+{ "version": 1, "launcher": { "command": "claude" } }
 ```
 
-Session-only components are namespaced under `contextos-session-<profile>`. Installed plugins are enabled or disabled as a whole. Review the rendered arguments before using `--execute`.
+## Measured vs. estimated
 
-## Measurement semantics
+- **`bench`** reports Claude Code's own token counts. It runs the profile's exact launch arguments with `-p /context`, so it also counts what ContextOS can't inventory, like system tools, connectors and claude.ai-synced skills. Rows marked *(deferred)* load only when used and aren't part of the session-start total. Each result is saved in the run's manifest under `benchmark`.
+- **`measure`** works offline. Counts and disk bytes are measured; character-based figures are labelled as estimates.
+- **Privacy.** Discovery records paths and metadata only. It never outputs MCP server arguments, hook commands or other config values.
 
-Measured values come from the filesystem and discovered config structure: capability counts, scopes, and disk bytes. Estimates are explicitly labeled, such as active skill metadata characters and instruction characters.
+## What ContextOS doesn't do
 
-`contextos bench PROFILE` replaces estimates with Claude Code's own numbers. It runs the profile's exact launch arguments plus `-p /context`, so the result includes everything Claude Code loads: system tools, connectors, synced skills and anything else ContextOS does not inventory. Rows marked "(deferred)" load only on demand and are not part of the session-start total. Example output:
-
-```text
-Category                       full     minimal     delta
-System prompt                 2,800       1,900      -900
-MCP tools (deferred)         40,900           0   -40,900
-Skills                        8,300          92    -8,208
-Total                        26,500      11,800   -14,700
-minimal saves 14,700 tokens (55.5%) at session start compared with full.
-```
-
-Numbers depend on the installation; benchmark your own before relying on a profile.
-
-The inventory also reports components ContextOS cannot measure, including Claude's internal system prompt, server-side prompt caching, and session conversation history.
-
-Discovery reports paths and metadata only. It does not emit MCP server arguments, hook commands, or other config values.
+- Remove or change Claude Code's system prompt.
+- Control prompt caching or subscription usage.
+- Unload plugins or connectors from a session that is already running.
+- Promise a fixed saving. Run `bench` on your own setup.
 
 ## Development
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
-PYTHONPATH=src python -m contextos --help
 ```
-
-## Project layout
 
 ```text
-src/contextos/
-  cli.py          command-line interface
-  config.py       user and project configuration
-  discovery.py    capability inventory
-  launch.py       launch plans and manifests
-  measure.py      measured values and estimates
-  models.py       inventory data models
-  profiles.py     profile loading and selection
-  session.py      SessionStart inventory summary
-.claude-plugin/   plugin manifest
-bin/contextos     plugin executable
-commands/         plugin slash commands
-hooks/            plugin hook configuration
-skills/           plugin skills
-agents/           plugin subagents
-tests/            unittest suite
+src/contextos/     cli, discovery, profiles, launch, bench, measure, config, models, session
+.claude-plugin/    plugin and marketplace manifests
+commands/ skills/ agents/ hooks/ bin/    plugin components
+assets/            logo.svg, banner.svg, icon.png
+tests/             unittest suite
 ```
+
+## License
+
+[MIT](LICENSE)
