@@ -36,6 +36,7 @@ class PluginTests(unittest.TestCase):
             "skills/context/SKILL.md",
             "commands/inventory.md",
             "commands/measure.md",
+            "commands/bench.md",
             "commands/launch.md",
             "agents/context-auditor.md",
             "hooks/hooks.json",
@@ -97,6 +98,17 @@ class PluginTests(unittest.TestCase):
         self.assertIn("ContextOS inventory:", result.stdout)
         self.assertIn("instructions=1", result.stdout)
         self.assertIn("CLAUDE.md", result.stdout)
+
+
+    def test_versions_match(self):
+        import re
+
+        from contextos import __version__
+
+        manifest = json.loads((self.root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        pyproject = (self.root / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertEqual(manifest["version"], __version__)
+        self.assertRegex(pyproject, rf'(?m)^version = "{re.escape(__version__)}"$')
 
 
 if __name__ == "__main__":
