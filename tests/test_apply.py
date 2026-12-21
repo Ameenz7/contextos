@@ -55,6 +55,7 @@ REPORT = """## Context Usage
 | ponytail:ponytail | Plugin (ponytail) | ~130 |
 | contextos:context | Plugin (contextos) | ~60 |
 """
+TOOLS = ["Artifact", "ArtifactComments", "ArtifactData", "ReportFindings", "ScheduleWakeup"]
 FULL = REPORT.format(total="20k", skills="1.3k")
 LEAN = REPORT.format(total="9k", skills="0")
 
@@ -105,7 +106,7 @@ class ParseAndPlanTests(unittest.TestCase):
 
     def test_minimal_turns_everything_off(self):
         changes = plan_settings(Profile(name="minimal", include=["instruction:*", "knowledge:*"]), capabilities())
-        self.assertEqual(changes["enabledPlugins"], {"ponytail@ponytail": False, "superpowers@synced": False})
+        self.assertEqual(changes["enabledPlugins"], {"ponytail@ponytail": False, "superpowers@synced": False, "superpowers@inline": False})
         self.assertEqual(changes["skillOverrides"], {"my-skill": "off", "dataviz": "off", "docs": "off"})
         self.assertEqual(changes["deniedMcpServers"], [{"serverName": "github"}])
         self.assertTrue(changes["disableClaudeAiConnectors"])
@@ -191,7 +192,7 @@ class ApplyCommandTests(ApplyTestCase):
         self.assertEqual(settings["skillOverrides"]["docs"], "off")
         self.assertFalse(settings["enabledPlugins"]["superpowers@synced"])
         self.assertNotIn("contextos@contextos", settings["enabledPlugins"])
-        self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"], "deny": ["mcp__github"]})
+        self.assertEqual(settings["permissions"], {"allow": ["Bash(ls)"], "deny": ["mcp__github", *TOOLS]})
         self.assertEqual(read_state("project", self.cwd, self.home)["profile"], "minimal")
 
         code, output = self.run_cli(["reset"])
@@ -209,6 +210,17 @@ class ApplyCommandTests(ApplyTestCase):
         self.assertNotIn("docs", settings["skillOverrides"])
         self.run_cli(["reset"])
         self.assertFalse(self.settings.exists())
+
+    def test_reapply_remembers_blocked_desktop_servers(self):
+        self.run_cli(["apply", "minimal", "--no-measure"])
+        path = self.cwd / ".contextos" / "applied.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state["off"].append({"selector": "desktop:ccd_view", "source": "Claude Desktop", "tokens": 5, "tools": ["x"]})
+        path.write_text(json.dumps(state), encoding="utf-8")
+        for _ in range(2):
+            self.run_cli(["apply", "minimal", "--no-measure"])
+            deny = json.loads(self.settings.read_text(encoding="utf-8"))["permissions"]["deny"]
+            self.assertIn("mcp__ccd_view", deny)
 
     def test_dry_run_does_not_write(self):
         code, output = self.run_cli(["apply", "minimal", "--dry-run"])

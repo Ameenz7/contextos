@@ -212,7 +212,7 @@ def _cmd_bench(args) -> int:
 
 def _describe_changes(changes) -> list[str]:
     lines = []
-    plugins = sorted(plugin_id.split("@", 1)[0] for plugin_id in changes.get("enabledPlugins", {}))
+    plugins = sorted({plugin_id.split("@", 1)[0] for plugin_id in changes.get("enabledPlugins", {})})
     if plugins:
         lines.append(f"plugins off ({len(plugins)}): {', '.join(plugins)}")
     skills = sorted(changes.get("skillOverrides", {}))
@@ -221,6 +221,9 @@ def _describe_changes(changes) -> list[str]:
     servers = sorted(entry["serverName"] for entry in changes.get("deniedMcpServers", []))
     if servers:
         lines.append(f"MCP servers off ({len(servers)}): {', '.join(servers)}")
+    tools = [rule for rule in changes.get("permissions", {}).get("deny", []) if not rule.startswith("mcp__")]
+    if tools:
+        lines.append(f"optional built-in tools off ({len(tools)}): {', '.join(tools)}")
     if changes.get("disableClaudeAiConnectors"):
         lines.append("claude.ai connectors off")
     return lines or ["nothing to turn off"]
