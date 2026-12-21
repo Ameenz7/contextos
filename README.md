@@ -2,7 +2,38 @@
 
 ContextOS is a local-first context orchestration layer for Claude Code. It inventories installed skills, MCP servers, plugins, hooks, project instructions, and reusable knowledge; measures what can be measured; and helps launch Claude Code with a task-appropriate session profile.
 
-The MVP is a stdlib-only Python CLI. It does not replace Claude Code's native capabilities and does not attempt to unload plugins or connectors after a session starts.
+ContextOS ships as both a stdlib-only Python CLI and a native Claude Code plugin. It does not replace Claude Code's native capabilities and does not attempt to unload plugins or connectors after a session starts.
+
+## Claude Code plugin
+
+The repository root is a native plugin named `contextos`.
+
+Validate and load it for one session:
+
+```bash
+claude plugin validate /path/to/contextos
+claude --plugin-dir /path/to/contextos
+```
+
+For a persistent install from GitHub in a terminal session, use Claude Code v2.1.337 or later:
+
+```text
+/plugin install Ameenz7/contextos
+```
+
+Or install through the repository marketplace on Claude Code v2.1.275 or later:
+
+```text
+/plugin install contextos --marketplace Ameenz7/contextos
+```
+
+The plugin provides:
+
+- `/contextos:context` for guided context orchestration.
+- `/contextos:inventory`, `/contextos:measure`, and `/contextos:launch` commands.
+- `@agent-contextos:context-auditor` for context audits.
+- A `contextos` executable on `PATH` while the plugin is enabled.
+- A `SessionStart` hook that prints a concise inventory summary.
 
 ## Non-goals
 
@@ -120,5 +151,12 @@ src/contextos/
   measure.py      measured values and estimates
   models.py       inventory data models
   profiles.py     profile loading and selection
+  session.py      SessionStart inventory summary
+.claude-plugin/   plugin manifest
+bin/contextos     plugin executable
+commands/         plugin slash commands
+hooks/            plugin hook configuration
+skills/           plugin skills
+agents/           plugin subagents
 tests/            unittest suite
 ```
