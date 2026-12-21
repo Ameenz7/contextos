@@ -65,6 +65,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(data["measured"]["counts"]["skill"], 0)
         self.assertEqual(data["measured"]["counts"]["instruction"], 1)
 
+    def test_session_command(self):
+        self.write("CLAUDE.md", "# Instructions")
+        with patch("sys.stdin", io.StringIO("{}")):
+            return_code, output = self.run_cli(["session"])
+        self.assertEqual(return_code, 0)
+        self.assertIn("instructions=1", output)
+        self.assertIn("CLAUDE.md", output)
+
     def test_launch_json_writes_manifest(self):
         self.write("CLAUDE.md", "# Instructions")
         run_dir = self.cwd / ".contextos" / "runs" / "test"

@@ -1,0 +1,19 @@
+{
+  "name": "contextos",
+  "displayName": "ContextOS",
+  "version": "1.0.0",
+  "description": "Local-first context orchestration for Claude Code with inventory, measurement, session profiles, and launch manifests.",
+  "author": {
+    "name": "Ameenz7"
+  },
+  "homepage": "https://github.com/Ameenz7/contextos",
+  "repository": "https://github.com/Ameenz7/contextos",
+  "license": "MIT",
+  "icon": "./assets/icon.png",
+  "keywords": [
+    "context",
+    "orchestration",
+    "claude-code"
+  ],
+  "defaultEnabled": true
+}
