@@ -1,5 +1,124 @@
 # ContextOS
 
-Local-first context orchestration for Claude Code.
+ContextOS is a local-first context orchestration layer for Claude Code. It inventories installed skills, MCP servers, plugins, hooks, project instructions, and reusable knowledge; measures what can be measured; and helps launch Claude Code with a task-appropriate session profile.
 
-MVP scaffold in progress.
+The MVP is a stdlib-only Python CLI. It does not replace Claude Code's native capabilities and does not attempt to unload plugins or connectors after a session starts.
+
+## Non-goals
+
+- Removing Claude's internal system prompt.
+- Controlling server-side prompt-cache policy or subscription usage.
+- Dynamically unloading every plugin after launch.
+- Measuring hidden context components that Claude Code does not expose.
+- Promising fixed token savings before benchmarking a real installation.
+
+## Requirements
+
+- Python 3.10 or newer.
+- Claude Code on Linux, macOS, or WSL for actual sessions.
+
+## Install
+
+```bash
+python -m pip install -e .
+```
+
+For development without installing, use `PYTHONPATH=src`.
+
+## Quickstart
+
+```bash
+contextos init
+contextos inventory
+contextos profiles
+contextos measure --profile minimal
+contextos launch minimal
+```
+
+Without installing:
+
+```bash
+PYTHONPATH=src python -m contextos inventory --json
+```
+
+## Commands
+
+- `init`: create `.contextos/config.json` and a project `minimal` profile.
+- `inventory`: discover capabilities and report paths, scopes, and counts.
+- `profiles`: list built-in and custom profiles.
+- `measure`: report measured counts and disk bytes separately from estimates.
+- `launch`: write a launch manifest and render a launcher command. Dry-run is the default; pass `--execute` to run the command.
+- `doctor`: check Python, the Claude CLI, and ContextOS config locations.
+
+## Profiles
+
+Built-in profiles:
+
+- `full`: all discovered capabilities.
+- `minimal`: project instructions and reusable knowledge only.
+- `instructions-only`: project instructions only.
+
+Custom profiles live in `.contextos/profiles/*.json` or `~/.config/contextos/profiles/*.json`. Project profiles override user profiles with the same name.
+
+```json
+{
+  "name": "docs",
+  "description": "Documentation work with selected skills.",
+  "include": ["instruction:*", "skill:docs", "skill:markdown"],
+  "exclude": ["plugin:*", "mcp_server:*"]
+}
+```
+
+Selectors use `kind:pattern`; `*` selects everything. Supported kinds are `skill`, `mcp_server`, `plugin`, `hook`, `instruction`, and `knowledge`.
+
+## Launch manifests
+
+`contextos launch PROFILE` writes `.contextos/runs/<timestamp>-<profile>/manifest.json` containing the selected capabilities, measurements, and launcher command.
+
+The rendered command supports `{profile}`, `{manifest}`, and `{run_dir}` placeholders. The environment also receives:
+
+- `CONTEXTOS_PROFILE`
+- `CONTEXTOS_MANIFEST`
+- `CONTEXTOS_RUN_DIR`
+
+Set the launcher command in `.contextos/config.json`:
+
+```json
+{
+  "version": 1,
+  "launcher": {
+    "command": "claude --manifest {manifest}"
+  }
+}
+```
+
+The launcher command is configurable because ContextOS does not assume unsupported Claude Code flags. Review the rendered command before using `--execute`.
+
+## Measurement semantics
+
+Measured values come from the filesystem and discovered config structure: capability counts, scopes, and disk bytes. Estimates are explicitly labeled, such as active skill metadata characters and instruction characters.
+
+The inventory also reports components ContextOS cannot measure, including Claude's internal system prompt, server-side prompt caching, and session conversation history.
+
+Discovery reports paths and metadata only. It does not emit MCP server arguments, hook commands, or other config values.
+
+## Development
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m contextos --help
+```
+
+## Project layout
+
+```text
+src/contextos/
+  cli.py          command-line interface
+  config.py       user and project configuration
+  discovery.py    capability inventory
+  launch.py       launch plans and manifests
+  measure.py      measured values and estimates
+  models.py       inventory data models
+  profiles.py     profile loading and selection
+tests/            unittest suite
+```
