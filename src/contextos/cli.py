@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .bench import compare_reports, record_benchmark, run_context_probe
+from .bench import compare_reports, probe_repeatedly, record_benchmark
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
 from .launch import (
@@ -151,11 +151,22 @@ def _launcher_command(args) -> str:
     return args.command or default_command
 
 
-def _benchmark_profile(name, inventory, profiles, command, timeout):
+_VARIATION_WARNING_PERCENT = 5.0
+
+
+def _benchmark_profile(name, inventory, profiles, command, args):
     profile = get_profile(name, profiles)
     plan = build_launch_plan(profile, inventory, command)
     manifest, argv, env = materialize_launch_plan(plan, default_run_dir(profile.name), require_enforcement=True)
-    report = run_context_probe(argv, env, timeout=timeout)
+    report = probe_repeatedly(argv, env, runs=args.runs, timeout=args.timeout)
+    if report["variation_percent"] > _VARIATION_WARNING_PERCENT:
+        loaded = [run["loaded_tokens"] for run in report["runs"]]
+        print(
+            f"warning: {name} varied {report['variation_percent']}% across {len(loaded)} runs "
+            f"({min(loaded):,}-{max(loaded):,} tokens loaded); using the run with the most context. "
+            "Connectors load in the background; try a higher --runs if results still differ.",
+            file=sys.stderr,
+        )
     record_benchmark(manifest, report)
     return manifest, report
 
@@ -164,8 +175,8 @@ def _cmd_bench(args) -> int:
     inventory = discover()
     profiles = load_profiles()
     command = _launcher_command(args)
-    baseline_manifest, baseline = _benchmark_profile(args.baseline, inventory, profiles, command, args.timeout)
-    profile_manifest, candidate = _benchmark_profile(args.profile, inventory, profiles, command, args.timeout)
+    baseline_manifest, baseline = _benchmark_profile(args.baseline, inventory, profiles, command, args)
+    profile_manifest, candidate = _benchmark_profile(args.profile, inventory, profiles, command, args)
     comparison = compare_reports(baseline, candidate)
     if args.json:
         print(
@@ -212,22 +223,30 @@ def _cmd_doctor(args) -> int:
             "ok": claude is not None,
             "detail": claude or "not found on PATH",
         },
+    ]
+    # Configuration is optional: built-in profiles and the default launcher work without it.
+    optional = [
         {
             "name": "project_config",
             "ok": (project_config_dir(cwd) / "config.json").is_file(),
             "detail": str(project_config_dir(cwd) / "config.json"),
+            "hint": "optional; run `contextos init` to create it",
         },
         {
             "name": "user_config_dir",
             "ok": user_config_dir(home).is_dir(),
             "detail": str(user_config_dir(home)),
+            "hint": "optional; holds user profiles",
         },
     ]
     if args.json:
-        print(json.dumps({"checks": checks}, indent=2))
+        print(json.dumps({"checks": checks, "optional": optional}, indent=2))
     else:
         for check in checks:
             status = "ok" if check["ok"] else "missing"
+            print(f"{check['name']}: {status} ({check['detail']})")
+        for check in optional:
+            status = "ok" if check["ok"] else f"not set, {check['hint']}"
             print(f"{check['name']}: {status} ({check['detail']})")
     return 0 if all(check["ok"] for check in checks) else 1
 
@@ -273,6 +292,12 @@ def build_parser() -> argparse.ArgumentParser:
     bench_parser.add_argument("profile", help="profile name")
     bench_parser.add_argument("--baseline", default="full", help="profile to compare against (default: full)")
     bench_parser.add_argument("--command", help="launcher command, as for launch")
+    bench_parser.add_argument(
+        "--runs",
+        type=int,
+        default=3,
+        help="probes per profile; the run with the most context loaded is kept (default: 3)",
+    )
     bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
     bench_parser.add_argument("--json", action="store_true", help="emit JSON")
     bench_parser.set_defaults(func=_cmd_bench)
