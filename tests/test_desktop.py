@@ -1,7 +1,9 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from contextos.apply import _merge, _unmerge, apply_profile, live_capabilities, plan_settings
 from contextos.desktop import desktop_inventory, desktop_servers, is_scratch_folder
@@ -34,6 +36,10 @@ CONTEXT = f"""## Context Usage
 
 class DesktopTests(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("XDG_CONFIG_HOME", None)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name)

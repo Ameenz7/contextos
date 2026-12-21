@@ -1,5 +1,4 @@
 import json
-import os
 import unittest
 from unittest.mock import patch
 
@@ -14,13 +13,6 @@ except ImportError:
 
 class FavoritesTests(ApplyTestCase):
     """Runs against the fake Claude CLI from test_apply."""
-
-    def setUp(self):
-        super().setUp()
-        environment = patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop("XDG_CONFIG_HOME", None)
 
     def favorites(self):
         return load_favorites(self.home)

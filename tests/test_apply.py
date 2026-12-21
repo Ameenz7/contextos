@@ -149,6 +149,10 @@ class ParseAndPlanTests(unittest.TestCase):
 
 class ApplyTestCase(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("XDG_CONFIG_HOME", None)
         self.tempdir = tempfile.TemporaryDirectory()
         root = Path(self.tempdir.name)
         self.home = root / "home"
