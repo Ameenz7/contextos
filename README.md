@@ -63,6 +63,7 @@ contextos init
 contextos inventory
 contextos profiles
 contextos measure --profile minimal
+contextos bench minimal
 contextos launch minimal
 ```
 
@@ -78,6 +79,7 @@ PYTHONPATH=src python -m contextos inventory --json
 - `inventory`: discover capabilities and report paths, scopes, and counts.
 - `profiles`: list built-in and custom profiles.
 - `measure`: report measured counts and disk bytes separately from estimates.
+- `bench`: start Claude Code with a profile and a baseline (default `full`), capture `/context` from each, and report the real token difference by category. Results are saved in each run's manifest under `benchmark`.
 - `launch`: write a launch manifest and render a launcher command. Dry-run is the default; pass `--execute` to run the command.
 - `doctor`: check Python, the Claude CLI, and ContextOS config locations.
 
@@ -133,6 +135,19 @@ Session-only components are namespaced under `contextos-session-<profile>`. Inst
 ## Measurement semantics
 
 Measured values come from the filesystem and discovered config structure: capability counts, scopes, and disk bytes. Estimates are explicitly labeled, such as active skill metadata characters and instruction characters.
+
+`contextos bench PROFILE` replaces estimates with Claude Code's own numbers. It runs the profile's exact launch arguments plus `-p /context`, so the result includes everything Claude Code loads: system tools, connectors, synced skills and anything else ContextOS does not inventory. Rows marked "(deferred)" load only on demand and are not part of the session-start total. Example output:
+
+```text
+Category                       full     minimal     delta
+System prompt                 2,800       1,900      -900
+MCP tools (deferred)         40,900           0   -40,900
+Skills                        8,300          92    -8,208
+Total                        26,500      11,800   -14,700
+minimal saves 14,700 tokens (55.5%) at session start compared with full.
+```
+
+Numbers depend on the installation; benchmark your own before relying on a profile.
 
 The inventory also reports components ContextOS cannot measure, including Claude's internal system prompt, server-side prompt caching, and session conversation history.
 
