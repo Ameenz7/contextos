@@ -28,6 +28,7 @@ class PluginTests(unittest.TestCase):
         )
         self.assertEqual(marketplace["name"], "contextos")
         self.assertEqual(marketplace["owner"]["name"], "Ameenz7")
+        self.assertEqual(marketplace["plugins"][0]["author"]["name"], manifest["author"]["name"])
         self.assertEqual(
             marketplace["plugins"][0]["source"]["repo"],
             "Ameenz7/contextos",
