@@ -57,12 +57,20 @@ class LaunchEnforcementTests(unittest.TestCase):
         )
         self.write("CLAUDE.md", "# Project instructions")
         self.write("MEMORY.md", "# Memory")
-        self.plugin_dir = self.home / ".claude" / "plugins" / "demo-plugin"
+        self.plugin_dir = self.home / ".claude" / "plugins" / "cache" / "marketplace" / "demo-plugin" / "1.0.0"
         self.write(
-            ".claude/plugins/demo-plugin/skills/plugin-skill/SKILL.md",
-            "---\ndescription: plugin\n---\nPlugin",
+            ".claude/plugins/installed_plugins.json",
+            json.dumps(
+                {
+                    "version": 2,
+                    "plugins": {
+                        "demo-plugin@marketplace": [{"scope": "user", "installPath": str(self.plugin_dir)}]
+                    },
+                }
+            ),
             base=self.home,
         )
+        self.write("skills/plugin-skill/SKILL.md", "---\ndescription: plugin\n---\nPlugin", base=self.plugin_dir)
         self.inventory = discover(home=self.home, cwd=self.cwd)
         self.plugin_entries = [
             {"id": "demo-plugin@marketplace", "enabled": True},
@@ -102,6 +110,9 @@ class LaunchEnforcementTests(unittest.TestCase):
 
         self.assertIn("--setting-sources", argv)
         self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
+        self.assertIn("--strict-mcp-config", argv)
+        mcp_config = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text(encoding="utf-8"))
+        self.assertEqual(set(mcp_config["mcpServers"]), {"project-server"})
         settings_path = Path(argv[argv.index("--settings") + 1])
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
         self.assertFalse(settings["autoMemoryEnabled"])
@@ -148,6 +159,7 @@ class LaunchEnforcementTests(unittest.TestCase):
         self.assertNotIn("--setting-sources", argv)
         self.assertNotIn("--settings", argv)
         self.assertNotIn("--plugin-dir", argv)
+        self.assertNotIn("--strict-mcp-config", argv)
         self.assertFalse((run_dir / "settings.json").exists())
 
     def test_execute_requires_plugin_introspection(self):
@@ -179,6 +191,13 @@ class LaunchEnforcementTests(unittest.TestCase):
         self.assertFalse(settings["enabledPlugins"]["other-plugin@marketplace"])
         plugin_dirs = [argv[index + 1] for index, arg in enumerate(argv) if arg == "--plugin-dir"]
         self.assertIn(str(self.plugin_dir), plugin_dirs)
+
+    def test_profile_without_mcp_servers_still_blocks_mcp(self):
+        profile = Profile(name="no-mcp", include=["instruction:*"])
+        plan = build_launch_plan(profile, self.inventory, "claude")
+        _, argv, _ = materialize_launch_plan(plan, Path(self.tempdir.name) / "no-mcp-run", plugin_entries=[])
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertNotIn("--mcp-config", argv)
 
     def test_bundled_skills_can_be_allowed(self):
         profile = Profile(name="with-bundled", include=["bundled:*", "instruction:*"])
