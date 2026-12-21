@@ -114,7 +114,26 @@ Applied profile minimal to /home/you/project/.claude/settings.local.json
 Session start: 25,600 -> 12,800 tokens (12,800 saved).
 ```
 
-How it works:
+### Keep your favorites
+
+`minimal` turns everything off. To keep the things you use, choose them once with `/contextos:favorites` in Claude Desktop, or in a terminal:
+
+```bash
+contextos favorites pick                  # numbered list with token costs; type the numbers to keep
+contextos favorites add plugin:superpowers bundled:code-review
+contextos favorites remove bundled:code-review
+contextos apply favorites                 # keep project instructions and your favorites
+```
+
+Favorites are saved in `~/.config/contextos/favorites.json` and work in every project. Use the `@favorites` selector to build on them in your own profiles:
+
+```json
+{ "name": "work", "include": ["instruction:*", "@favorites", "mcp_server:github"] }
+```
+
+After changing favorites, run `apply` again. `connector:*` keeps all claude.ai connectors; they can't be kept one by one. Synced plugins and single `bundled:` items work with `apply`, but not with `launch`.
+
+### How apply works
 
 | What | Setting |
 |---|---|
@@ -139,11 +158,12 @@ How it works:
 | `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile`. |
 | `bench` | Runs a profile and a baseline (default `full`) through `/context` and compares their real token counts. |
 | `apply` | Writes a profile into Claude Code settings so new sessions start lean, including in Claude Desktop. `--scope user` for every folder, `--dry-run` to preview. |
+| `favorites` | Lists, picks, adds or removes what the `favorites` profile keeps. |
 | `reset` / `status` | Undoes `apply` / shows what is applied. |
 | `launch` | Writes a run manifest and renders the launch command. Dry run unless you pass `--execute`. |
 | `doctor` | Checks Python and the Claude CLI, and shows where the optional config lives. |
 
-Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:bench`, `/contextos:apply`, `/contextos:reset`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
+Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`, `/contextos:measure`, `/contextos:bench`, `/contextos:apply`, `/contextos:favorites`, `/contextos:reset`, `/contextos:launch`, the `@agent-contextos:context-auditor` subagent, and a `SessionStart` hook that prints a short inventory summary.
 
 ## Profiles
 
@@ -152,6 +172,7 @@ Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`
 | `full` | Everything discovered, launched normally. |
 | `minimal` | Project instructions and knowledge files only. |
 | `instructions-only` | Project instructions only. |
+| `favorites` | Project instructions, knowledge files and [your favorites](#keep-your-favorites). |
 
 `minimal` removes every skill, plugin and MCP server. To keep the few you use, make your own profile.
 

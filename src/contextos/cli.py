@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .apply import SCOPES, apply_profile, read_state, reset_profile
+from .apply import SCOPES, apply_profile, available_items, read_state, reset_profile
 from .bench import compare_reports, probe_repeatedly, record_benchmark
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
+from .favorites import favorites_path, load_favorites, save_favorites, validate_selector
 from .launch import (
     build_launch_plan,
     default_run_dir,
@@ -258,6 +259,69 @@ def _cmd_apply(args) -> int:
     return 0
 
 
+def _print_items(items, favorites) -> None:
+    for number, item in enumerate(items, 1):
+        mark = "*" if item["selector"] in favorites else " "
+        tokens = f"~{item['tokens']:,} tokens" if item["tokens"] else ""
+        print(f"{number:3} {mark} {item['selector']:36} {item['source']:16} {tokens}".rstrip())
+
+
+def _pick_favorites(items, favorites) -> list[str]:
+    _print_items(items, favorites)
+    answer = input("Numbers to keep, separated by spaces (Enter keeps the current * list): ").replace(",", " ").split()
+    if not answer:
+        return favorites
+    try:
+        numbers = [int(value) for value in answer]
+    except ValueError as exc:
+        raise ValueError("enter numbers from the list, such as: 1 4 7") from exc
+    if any(number < 1 or number > len(items) for number in numbers):
+        raise ValueError(f"numbers must be between 1 and {len(items)}")
+    # Keep favorites this list cannot show, such as wildcards.
+    shown = {item["selector"] for item in items}
+    return [item for item in favorites if item not in shown] + [items[number - 1]["selector"] for number in numbers]
+
+
+def _cmd_favorites(args) -> int:
+    favorites = load_favorites()
+    if args.action in {"add", "remove", "set"} and not args.selectors:
+        raise ValueError(f"favorites {args.action} needs at least one selector, such as plugin:superpowers")
+    if args.action not in {"add", "remove", "set"} and args.selectors:
+        raise ValueError(f"favorites {args.action} takes no selectors")
+    if args.action in {"available", "pick"}:
+        items = available_items(timeout=args.timeout)
+        if args.action == "available":
+            if args.json:
+                print(json.dumps([{**item, "favorite": item["selector"] in favorites} for item in items], indent=2))
+            else:
+                _print_items(items, favorites)
+            return 0
+        updated = _pick_favorites(items, favorites)
+    elif args.action == "add":
+        updated = favorites + args.selectors
+    elif args.action == "set":
+        updated = args.selectors
+    elif args.action == "remove":
+        removed = {validate_selector(selector) for selector in args.selectors}
+        missing = sorted(removed - set(favorites))
+        if missing:
+            raise ValueError(f"not in favorites: {', '.join(missing)}")
+        updated = [selector for selector in favorites if selector not in removed]
+    else:
+        updated = favorites
+    if args.action != "list":
+        updated = save_favorites(updated)
+    if args.json:
+        print(json.dumps({"path": str(favorites_path()), "favorites": updated}, indent=2))
+        return 0
+    print("Favorites:" if updated else "No favorites yet. Choose some with: contextos favorites pick")
+    for selector in updated:
+        print(f"  {selector}")
+    if args.action != "list":
+        print("Run `contextos apply favorites` to use them in new sessions.")
+    return 0
+
+
 def _cmd_reset(args) -> int:
     state = reset_profile(args.scope)
     if state is None:
@@ -391,6 +455,19 @@ def build_parser() -> argparse.ArgumentParser:
     apply_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
     apply_parser.add_argument("--json", action="store_true", help="emit JSON")
     apply_parser.set_defaults(func=_cmd_apply)
+
+    favorites_parser = subparsers.add_parser("favorites", help="choose what the favorites profile and @favorites keep")
+    favorites_parser.add_argument(
+        "action",
+        nargs="?",
+        default="list",
+        choices=("list", "available", "pick", "add", "remove", "set"),
+        help="list (default), available (what you can choose), pick (interactive), add, remove, or set (replace all)",
+    )
+    favorites_parser.add_argument("selectors", nargs="*", help="kind:name selectors, such as plugin:superpowers")
+    favorites_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for the /context probe")
+    favorites_parser.add_argument("--json", action="store_true", help="emit JSON")
+    favorites_parser.set_defaults(func=_cmd_favorites)
 
     reset_parser = subparsers.add_parser("reset", help="undo apply and restore the previous settings")
     reset_parser.add_argument("--scope", choices=SCOPES, default="project", help="scope to reset (default: project)")

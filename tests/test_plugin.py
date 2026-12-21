@@ -39,6 +39,7 @@ class PluginTests(unittest.TestCase):
             "commands/bench.md",
             "commands/apply.md",
             "commands/reset.md",
+            "commands/favorites.md",
             "commands/launch.md",
             "agents/context-auditor.md",
             "hooks/hooks.json",

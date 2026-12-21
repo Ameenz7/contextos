@@ -145,7 +145,7 @@ class ParseAndPlanTests(unittest.TestCase):
         self.assertEqual(settings, {})
 
 
-class ApplyCommandTests(unittest.TestCase):
+class ApplyTestCase(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         root = Path(self.tempdir.name)
@@ -175,6 +175,8 @@ class ApplyCommandTests(unittest.TestCase):
             code = main(args)
         return code, output.getvalue()
 
+
+class ApplyCommandTests(ApplyTestCase):
     def test_apply_writes_settings_measures_and_reset_restores(self):
         self.settings.parent.mkdir()
         original = {"permissions": {"allow": ["Bash(ls)"]}, "skillOverrides": {"docs": "on"}}
