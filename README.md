@@ -42,36 +42,46 @@ minimal saves 14,700 tokens (55.5%) at session start compared with full.
 
 ## Install
 
-**As a Claude Code plugin** (adds slash commands, an audit agent, and the `contextos` CLI on `PATH`):
+You need Python 3.10+ and Claude Code on Linux, macOS or WSL.
+
+**1. The `contextos` command** starts lean sessions from your terminal:
+
+```bash
+pipx install git+https://github.com/Ameenz7/contextos
+```
+
+No pipx? Run `sudo apt install pipx` (Debian/Ubuntu) or `brew install pipx` (macOS), then `pipx ensurepath`. Plain `pip install` is blocked on most modern Linux distributions and Homebrew Python.
+
+To update later, run `pipx reinstall contextos`.
+
+**2. The Claude Code plugin** (optional) adds `/contextos:*` commands, an audit agent and a session-start summary inside Claude Code. Type this in Claude Code:
 
 ```text
 /plugin install Ameenz7/contextos                              # Claude Code v2.1.337+
 /plugin install contextos --marketplace Ameenz7/contextos      # Claude Code v2.1.275+
 ```
 
-**As a standalone CLI** (Python 3.10+, no dependencies):
-
-```bash
-git clone https://github.com/Ameenz7/contextos && cd contextos
-python -m pip install -e .
-```
-
-**To try it without installing:**
-
-```bash
-claude --plugin-dir /path/to/contextos           # load the plugin for one session
-PYTHONPATH=src python -m contextos inventory     # run the CLI from the checkout
-```
+The plugin can inspect, measure and prepare launches, but a lean session has to start from your terminal, so install the command too.
 
 ## Quickstart
 
+Run these in your terminal, from your project folder:
+
 ```bash
-contextos init                 # create .contextos/config.json and a minimal profile
-contextos inventory            # see what's installed
-contextos bench minimal        # measure the saving against `full`
-contextos launch minimal       # preview the launch command (dry run)
-contextos launch minimal --execute
+cd ~/my-project
+contextos bench minimal               # about a minute: how many tokens a lean session saves
+contextos launch minimal --execute    # start Claude Code with only your project instructions
 ```
+
+Inside that session, run `/context` to see the difference. Plain `claude` still starts your normal, full session.
+
+| You want | Run |
+|---|---|
+| A focused session | `contextos launch minimal --execute` |
+| Your usual session | `claude` |
+| To see what's installed | `contextos inventory` |
+| To preview a launch without starting it | `contextos launch minimal` |
+| To check a profile still helps | `contextos bench <profile>` |
 
 ## Commands
 
@@ -95,18 +105,45 @@ Inside Claude Code, the plugin adds `/contextos:context`, `/contextos:inventory`
 | `minimal` | Project instructions and knowledge files only. |
 | `instructions-only` | Project instructions only. |
 
-Define your own in `.contextos/profiles/*.json` (project) or `~/.config/contextos/profiles/*.json` (user). A project profile overrides a user profile with the same name.
+`minimal` removes every skill, plugin and MCP server. To keep the few you use, make your own profile.
+
+### Make your own profile
+
+**1. Find the names** of what you want to keep:
+
+```bash
+contextos inventory
+```
+```text
+skill        user     simplify-code /home/you/.claude/skills/simplify-code/SKILL.md
+mcp_server   user     github        /home/you/.claude.json
+plugin       user     ponytail      /home/you/.claude/plugins/cache/ponytail/ponytail/5.4.0
+```
+
+**2. Create a profile file.** Use `.contextos/profiles/<name>.json` for one project, or `~/.config/contextos/profiles/<name>.json` for all your projects. A project profile overrides a user profile with the same name.
 
 ```json
 {
-  "name": "docs",
-  "description": "Documentation work with selected skills.",
-  "include": ["instruction:*", "skill:docs", "skill:markdown"],
-  "exclude": ["plugin:*", "mcp_server:*"]
+  "name": "coding",
+  "description": "Project instructions, one skill and GitHub.",
+  "include": ["instruction:*", "knowledge:*", "skill:simplify-code", "mcp_server:github"]
 }
 ```
 
-Selectors use `kind:pattern`, and `*` matches everything. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge` and `bundled`.
+**3. Check it and use it:**
+
+```bash
+contextos profiles                    # "coding" should be listed
+contextos bench coding                # what it saves
+contextos launch coding --execute
+```
+
+**Selector rules**
+- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge` and `bundled`.
+- Patterns are shell-style wildcards: `skill:*` keeps all skills, and `skill:git-*` keeps skills whose names start with `git-`. A bare `*` keeps everything.
+- `exclude` removes matches after `include`. For example, `"include": ["*"], "exclude": ["mcp_server:*"]` keeps everything except MCP servers.
+- `bundled:*` keeps Claude Code's built-in skills, which isolated profiles turn off otherwise.
+- Plugins synced from claude.ai can't be selected yet. Isolated profiles turn them off.
 
 ## How launch enforcement works
 
@@ -145,7 +182,10 @@ The launcher command is set in `.contextos/config.json` and supports `{profile}`
 ## Development
 
 ```bash
+git clone https://github.com/Ameenz7/contextos && cd contextos
 PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m contextos --help    # run the CLI from the checkout
+claude --plugin-dir .                         # load the plugin for one session
 ```
 
 ```text
