@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 ### Added
 - `contextos apply PROFILE` makes new sessions start lean through Claude Code settings files, so it works in Claude Desktop. It turns off unselected plugins (including claude.ai-synced ones), skills (`skillOverrides`), MCP servers (`deniedMcpServers`) and claude.ai connectors (`disableClaudeAiConnectors`), and measures the result.
