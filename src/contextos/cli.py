@@ -113,7 +113,11 @@ def _cmd_launch(args) -> int:
     command = args.command or default_command
     plan = build_launch_plan(profile, inventory, command)
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(profile.name)
-    manifest, argv, env = materialize_launch_plan(plan, run_dir)
+    manifest, argv, env = materialize_launch_plan(
+        plan,
+        run_dir,
+        require_enforcement=args.execute,
+    )
     if args.json:
         print(
             json.dumps(
@@ -121,9 +125,9 @@ def _cmd_launch(args) -> int:
                     "manifest": str(manifest),
                     "argv": argv,
                     "environment": {
-                        "CONTEXTOS_PROFILE": env["CONTEXTOS_PROFILE"],
-                        "CONTEXTOS_MANIFEST": env["CONTEXTOS_MANIFEST"],
-                        "CONTEXTOS_RUN_DIR": env["CONTEXTOS_RUN_DIR"],
+                        key: env[key]
+                        for key in sorted(env)
+                        if key.startswith("CONTEXTOS_")
                     },
                 },
                 indent=2,

@@ -64,6 +64,24 @@ def _add_skills(
         )
 
 
+def _add_commands_and_agents(capabilities: list[Capability], root: Path, scope: str) -> None:
+    for kind, directory in (("command", "commands"), ("agent", "agents")):
+        folder = root / directory
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.md")):
+            capabilities.append(
+                Capability(
+                    kind=kind,
+                    name=path.stem,
+                    scope=scope,
+                    path=str(path),
+                    source=str(folder),
+                    disk_bytes=path.stat().st_size,
+                )
+            )
+
+
 def _load_json(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
@@ -122,7 +140,7 @@ def _discover_plugins(capabilities: list[Capability], home: Path, cwd: Path) -> 
         if not root.is_dir():
             continue
         for child in sorted(root.iterdir()):
-            if child.is_dir():
+            if child.is_dir() and child.name != "cache":
                 capabilities.append(
                     Capability(
                         kind="plugin",
@@ -184,10 +202,12 @@ def discover(home: Path | None = None, cwd: Path | None = None) -> Inventory:
     capabilities: list[Capability] = []
     _add_skills(capabilities, home / ".claude" / "skills", "user")
     _add_skills(capabilities, cwd / ".claude" / "skills", "project")
+    _add_commands_and_agents(capabilities, home / ".claude", "user")
+    _add_commands_and_agents(capabilities, cwd / ".claude", "project")
     for plugins_root in (home / ".claude" / "plugins", cwd / ".claude" / "plugins"):
         if plugins_root.is_dir():
             for plugin_dir in sorted(plugins_root.iterdir()):
-                if plugin_dir.is_dir():
+                if plugin_dir.is_dir() and plugin_dir.name != "cache":
                     _add_skills(
                         capabilities,
                         plugin_dir / "skills",

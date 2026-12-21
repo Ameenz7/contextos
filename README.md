@@ -100,17 +100,22 @@ Custom profiles live in `.contextos/profiles/*.json` or `~/.config/contextos/pro
 }
 ```
 
-Selectors use `kind:pattern`; `*` selects everything. Supported kinds are `skill`, `mcp_server`, `plugin`, `hook`, `instruction`, and `knowledge`.
+Selectors use `kind:pattern`; `*` selects everything. Supported kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, and `bundled`.
 
-## Launch manifests
+## Launch enforcement
 
-`contextos launch PROFILE` writes `.contextos/runs/<timestamp>-<profile>/manifest.json` containing the selected capabilities, measurements, and launcher command.
+`contextos launch PROFILE` writes `.contextos/runs/<timestamp>-<profile>/manifest.json` containing the selected capabilities, measurements, and exact launch arguments.
 
-The rendered command supports `{profile}`, `{manifest}`, and `{run_dir}` placeholders. The environment also receives:
+- `full` and other unrestricted profiles launch Claude Code normally.
+- Isolated profiles disable the original user, project, and local setting sources with `--setting-sources ""` and explicitly load only selected capabilities:
+  - selected skills, commands, agents, and hooks are copied into a session-only plugin named `contextos-session-<profile>`;
+  - selected MCP servers are written to a private `mcp.json` and passed with `--mcp-config`;
+  - selected instructions and knowledge are appended with `--append-system-prompt-file`;
+  - auto memory is disabled, and bundled skills are disabled unless the profile includes `bundled:*`;
+  - non-builtin plugins are enabled or disabled through `enabledPlugins`; builtin plugins are preserved.
+- `--execute` requires successful plugin introspection. If Claude Code is missing or its plugin list cannot be read, launch stops instead of starting with incomplete enforcement.
 
-- `CONTEXTOS_PROFILE`
-- `CONTEXTOS_MANIFEST`
-- `CONTEXTOS_RUN_DIR`
+The rendered command supports `{profile}`, `{manifest}`, and `{run_dir}` placeholders. The environment also receives `CONTEXTOS_PROFILE`, `CONTEXTOS_MANIFEST`, `CONTEXTOS_RUN_DIR`, and the generated settings, session plugin, MCP config, and prompt file paths when present.
 
 Set the launcher command in `.contextos/config.json`:
 
@@ -118,12 +123,12 @@ Set the launcher command in `.contextos/config.json`:
 {
   "version": 1,
   "launcher": {
-    "command": "claude --manifest {manifest}"
+    "command": "claude"
   }
 }
 ```
 
-The launcher command is configurable because ContextOS does not assume unsupported Claude Code flags. Review the rendered command before using `--execute`.
+Session-only components are namespaced under `contextos-session-<profile>`. Installed plugins are enabled or disabled as a whole. Review the rendered arguments before using `--execute`.
 
 ## Measurement semantics
 
