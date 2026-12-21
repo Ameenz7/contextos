@@ -7,6 +7,8 @@ from .models import Inventory
 
 _KIND_LABELS = (
     ("skill", "skills"),
+    ("command", "commands"),
+    ("agent", "agents"),
     ("mcp_server", "MCP servers"),
     ("plugin", "plugins"),
     ("hook", "hooks"),
