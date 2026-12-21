@@ -1,13 +1,16 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from contextos.apply import _merge, _unmerge, apply_profile, live_capabilities, plan_settings
-from contextos.desktop import desktop_servers, is_scratch_folder
+from contextos.desktop import desktop_inventory, desktop_servers, is_scratch_folder
 from contextos.models import Inventory
 from contextos.profiles import Profile
 
+TOOLS = ["Artifact", "ArtifactComments", "ArtifactData", "ReportFindings", "ScheduleWakeup"]
 GITLAB = "757a73a4-e32d-4460-a8ca-76027af89e1e"
 DOCS = "1a59c906-04da-521d-bda7-7f71b9f9e01c"
 CONTEXT = f"""## Context Usage
@@ -19,11 +22,24 @@ CONTEXT = f"""## Context Usage
 | mcp__{GITLAB}__add_branch | {GITLAB} | 300 |
 | mcp__{GITLAB}__add_commit | {GITLAB} | 1.2k |
 | mcp__visualize__show | visualize | < 20 |
+
+### Skills
+
+| Skill | Source | Tokens |
+|-------|--------|--------|
+| anthropic-skills:docs | Plugin (anthropic-skills) | ~340 |
+| demo:run | Plugin (demo) | < 20 |
+| contextos:apply | Plugin (contextos) | ~40 |
+| ship | Built-in | ~130 |
 """
 
 
 class DesktopTests(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("XDG_CONFIG_HOME", None)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name)
@@ -47,7 +63,7 @@ class DesktopTests(unittest.TestCase):
 
     def capabilities(self):
         plugins = [{"id": "demo@market", "enabled": True}]
-        return live_capabilities("", plugins, Inventory(), desktop_servers(self.home))
+        return live_capabilities("", plugins, Inventory(), desktop_inventory(self.home))
 
     def test_reads_only_desktop_sessions_and_tool_lists(self):
         self.assertEqual(desktop_servers(self.home), {})
@@ -62,15 +78,36 @@ class DesktopTests(unittest.TestCase):
         changes = plan_settings(Profile(name="minimal", include=["instruction:*"]), self.capabilities())
         self.assertEqual(
             set(changes["permissions"]["deny"]),
-            {f"mcp__{GITLAB}", f"mcp__{DOCS}", "mcp__visualize", "mcp__ccd_view", "mcp__terminal"},
+            {f"mcp__{GITLAB}", f"mcp__{DOCS}", "mcp__visualize", "mcp__ccd_view", "mcp__terminal", *TOOLS},
         )
+        self.assertEqual(
+            changes["enabledPlugins"],
+            {"demo@market": False, "demo@inline": False, "anthropic-skills@inline": False},
+        )
+        self.assertEqual(changes["skillOverrides"], {"ship": "off"})
         self.assertTrue(changes["disableClaudeAiConnectors"])
 
     def test_one_connector_and_desktop_servers_can_be_kept(self):
         self.write_desktop_session()
-        changes = plan_settings(Profile(name="p", include=[f"connector:{GITLAB}", "desktop:*"]), self.capabilities())
+        changes = plan_settings(Profile(name="p", include=[f"connector:{GITLAB}", "desktop:*", "tool:*"]), self.capabilities())
         self.assertEqual(changes["permissions"]["deny"], [f"mcp__{DOCS}"])
         self.assertNotIn("disableClaudeAiConnectors", changes)
+
+    def test_keeping_a_synced_skill_keeps_its_desktop_plugin(self):
+        report = "### Skills\n\n| docs | claude.ai sync | ~340 |\n| pdf | claude.ai sync | ~150 |\n"
+        capabilities = live_capabilities(report, [], Inventory(), {"servers": {}, "plugins": ["anthropic-skills"], "skills": []})
+        changes = plan_settings(Profile(name="p", include=["skill:docs"]), capabilities)
+        self.assertNotIn("enabledPlugins", changes)
+        self.assertEqual(changes["skillOverrides"], {"pdf": "off"})
+
+    def test_seen_items_survive_when_logs_no_longer_show_them(self):
+        self.write_desktop_session()
+        before = desktop_inventory(self.home, remember=True)
+        for log in (self.home / ".claude" / "projects").glob("*/*.jsonl"):
+            log.unlink()
+        self.assertEqual(desktop_inventory(self.home), before)
+        next((self.home / ".config").glob("*/desktop-seen.json")).write_text("{broken", encoding="utf-8")
+        self.assertEqual(desktop_inventory(self.home), {"servers": {}, "plugins": [], "skills": []})
 
     def test_deny_rules_are_undone_exactly(self):
         for original in ({}, {"permissions": {"allow": ["Bash(ls)"]}}, {"permissions": {"deny": ["mcp__a"]}}):

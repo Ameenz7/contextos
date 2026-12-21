@@ -143,6 +143,8 @@ After changing favorites, run `apply` again. In Claude Desktop you can keep conn
 | MCP servers | `deniedMcpServers` |
 | claude.ai connectors | `disableClaudeAiConnectors: true` |
 | Servers and connectors that Claude Desktop adds itself | `permissions.deny: ["mcp__name"]` |
+| Account plugins that Claude Desktop loads itself | `enabledPlugins: {"name@inline": false}` |
+| Optional built-in tools: `Artifact` (about 12k tokens), `ArtifactComments`, `ArtifactData`, `ReportFindings`, `ScheduleWakeup` | `permissions.deny: ["Artifact"]` |
 
 - It reads Claude Code's own `/context` to find what loads, so it sees synced plugins, synced skills and connectors that `inventory` can't.
 - ContextOS stays enabled, so `/contextos:reset` always works.
@@ -150,6 +152,10 @@ After changing favorites, run `apply` again. In Claude Desktop you can keep conn
 - Built-in skills are also slash commands (`/init`, `/code-review`, `/loop`...). `minimal` turns them off. Add `"bundled:*"` to a profile to keep them.
 - **Desktop sessions without a project folder** each get a new temporary folder, so a per-folder profile would never be used. There, use `--scope user`.
 - Claude Desktop adds its own servers (browser pane, artifacts, session tools) and names connectors by ID. The terminal can't see them, so `apply` reads their names from your recent Desktop session logs. Open one Desktop session first, and run `apply` again if you add a connector. `desktop:*` keeps Desktop's own servers; `minimal` turns them off.
+- Keep the optional tools with `tool:*`, or only artifacts with `tool:Artifact*`. Core tools such as Bash, Read and Edit are never turned off.
+- Desktop loads claude.ai's synced skills (`docs`, `pdf`, ...) as one plugin, so keeping one of them keeps all of them there.
+- What Desktop adds is remembered in `~/.config/contextos/desktop-seen.json` (names and token counts only), because lean sessions no longer mention it.
+- Some things can't be turned off: the system prompt, core tools, and the instructions text of Desktop's servers (about 2k tokens).
 - The printed token numbers are measured in the terminal. Run `/context` in a new Desktop session for its number.
 - `apply` doesn't change the session you're in. Start a new one.
 
@@ -213,7 +219,7 @@ contextos launch coding --execute
 ```
 
 **Selector rules**
-- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, `bundled`, `connector` (claude.ai connectors) and `desktop` (Claude Desktop's own servers). The last two are for `apply`.
+- Each entry is `kind:pattern`. The kinds are `skill`, `command`, `agent`, `mcp_server`, `plugin`, `hook`, `instruction`, `knowledge`, `bundled`, `connector` (claude.ai connectors) `desktop` (Claude Desktop's own servers) and `tool` (optional built-in tools). The last three are for `apply`.
 - Patterns are shell-style wildcards: `skill:*` keeps all skills, and `skill:git-*` keeps skills whose names start with `git-`. A bare `*` keeps everything.
 - `exclude` removes matches after `include`. For example, `"include": ["*"], "exclude": ["mcp_server:*"]` keeps everything except MCP servers.
 - `bundled:*` keeps Claude Code's built-in skills, which isolated profiles turn off otherwise.

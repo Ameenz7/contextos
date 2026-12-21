@@ -21,6 +21,7 @@ KINDS = (
     "bundled",
     "connector",
     "desktop",
+    "tool",
 )
 
 

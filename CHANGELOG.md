@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2
+
+### Added
+- `apply` turns off optional built-in tools that load in every session. `Artifact` alone is about 12k tokens. Keep them with the new `tool` selector kind, such as `tool:Artifact*`. This also applies to existing custom profiles and `favorites` the next time you apply them.
+
+### Fixed
+- Account plugins that Claude Desktop loads itself (`superpowers`, `anthropic-skills`, ...) and their startup hooks are now turned off, as are Desktop's own built-in skills.
+- Re-applying a profile no longer forgets Desktop servers that lean sessions stopped mentioning.
+- ContextOS's own `/context` probes no longer count as Desktop sessions.
+
 ## 1.2.1
 
 ### Fixed

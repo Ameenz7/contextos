@@ -23,7 +23,7 @@ from typing import Any
 
 from .bench import loaded_tokens, parse_context_report, parse_token_count
 from .config import user_config_dir
-from .desktop import desktop_servers, is_connector_id, is_scratch_folder
+from .desktop import desktop_inventory, is_connector_id, is_scratch_folder
 from .discovery import discover
 from .launch import _is_unrestricted, _list_plugin_entries
 from .models import Capability, Inventory
@@ -33,6 +33,17 @@ SCOPES = ("project", "user")
 _CONNECTOR_PREFIX = "claude_ai_"
 _ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|")
 _KEEP_PLUGINS = {"contextos"}
+# Built-in tools whose definitions load at the start of every session and that
+# normal coding does not need. Core tools (Bash, Read, Edit, ...) are never listed.
+_OPTIONAL_TOOLS = {
+    "Artifact": 12_300,
+    "ArtifactComments": None,
+    "ArtifactData": None,
+    "ReportFindings": 900,
+    "ScheduleWakeup": 1_600,
+}
+# Desktop loads claude.ai's own synced skills as this plugin.
+_SYNCED_SKILLS_PLUGIN = "anthropic-skills"
 
 
 def parse_context_items(text: str) -> dict[str, Any]:
@@ -104,15 +115,26 @@ def available_items(
     home = home or Path.home()
     executable = executable or find_claude()
     text = _probe(cwd, executable, timeout)
-    capabilities = live_capabilities(text, _list_plugin_entries(executable), discover(home=home, cwd=cwd), desktop_servers(home))
+    capabilities = live_capabilities(text, _list_plugin_entries(executable), discover(home=home, cwd=cwd), _desktop_items(cwd, home, [read_state(scope, cwd, home) for scope in SCOPES]))
     items: dict[str, dict[str, Any]] = {}
     for scope in SCOPES:
         for item in (read_state(scope, cwd, home) or {}).get("off", []):
             items[item["selector"]] = item
     for item in describe_items(capabilities, text):
         items.setdefault(item["selector"], item)
-    order = {"plugin": 0, "connector": 1, "mcp_server": 2, "desktop": 3, "bundled": 4, "skill": 5}
+    order = {"plugin": 0, "connector": 1, "mcp_server": 2, "desktop": 3, "tool": 4, "bundled": 5, "skill": 6}
     return sorted(items.values(), key=lambda item: (order.get(item["selector"].split(":", 1)[0], 9), item["selector"]))
+
+
+def _desktop_items(cwd: Path, home: Path, states: list[dict[str, Any] | None], remember: bool = False) -> dict[str, Any]:
+    """Desktop inventory, plus the Desktop servers that an applied profile already blocks."""
+    known = {}
+    for state in states:
+        for item in (state or {}).get("off", []):
+            kind, _, name = item["selector"].partition(":")
+            if item.get("source") == "Claude Desktop" and kind in {"connector", "desktop"}:
+                known[name] = {"tools": list(item.get("tools", [])), "tokens": item.get("tokens")}
+    return desktop_inventory(home, remember=remember, known=known)
 
 
 def settings_path(scope: str, cwd: Path, home: Path) -> Path:
@@ -173,10 +195,13 @@ def find_claude(name: str = "claude") -> str:
 
 
 def _probe(cwd: Path, executable: str, timeout: float) -> str:
+    # Started from Desktop, the probe would otherwise be logged as a Desktop session.
+    environment = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_ENTRYPOINT"}
     try:
         result = subprocess.run(
             [executable, "-p", "/context"],
             cwd=cwd,
+            env=environment,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -194,10 +219,12 @@ def live_capabilities(
     report_text: str,
     plugin_entries: list[dict[str, Any]],
     inventory: Inventory,
-    desktop: dict[str, dict[str, Any]] | None = None,
+    desktop: dict[str, Any] | None = None,
 ) -> list[Capability]:
     """Everything a session loads, as Claude Code itself reports it."""
     capabilities: list[Capability] = []
+    desktop = desktop or {"servers": {}, "plugins": [], "skills": []}
+    installed = {str(entry.get("id", "")).split("@", 1)[0] for entry in plugin_entries}
     for entry in plugin_entries:
         plugin_id = entry.get("id")
         if not isinstance(plugin_id, str) or not entry.get("enabled", True):
@@ -206,6 +233,14 @@ def live_capabilities(
         if plugin_id.endswith("@builtin") or plugin_id.startswith("cc-plugin-") or name in _KEEP_PLUGINS:
             continue
         capabilities.append(Capability(kind="plugin", name=name, scope=str(entry.get("scope", "")), details={"id": plugin_id}))
+        if plugin_id.endswith("@synced") or name in desktop["plugins"]:
+            # Desktop loads account plugins from a folder, under this ID.
+            capabilities[-1].details["desktop_id"] = f"{name}@inline"
+    for name in desktop["plugins"]:
+        if name in installed or name in _KEEP_PLUGINS or name.startswith("cc-plugin-"):
+            continue
+        plugin_id = f"{name}@inline"
+        capabilities.append(Capability(kind="plugin", name=name, scope="Claude Desktop", details={"id": plugin_id}))
     items = parse_context_items(report_text)
     for skill in items["skills"]:
         # "plugin:skill" names belong to a plugin and follow that plugin's setting.
@@ -213,6 +248,10 @@ def live_capabilities(
             continue
         kind = "bundled" if skill["source"].lower() == "built-in" else "skill"
         capabilities.append(Capability(kind=kind, name=skill["name"], scope=skill["source"]))
+    reported = {skill["name"] for skill in items["skills"]}
+    for name in desktop["skills"]:
+        if name not in reported:
+            capabilities.append(Capability(kind="bundled", name=name, scope="Claude Desktop"))
     servers = list(items["mcp_servers"])
     servers += [capability.name for capability in inventory.by_kind("mcp_server") if capability.name not in servers]
     for server in servers:
@@ -221,13 +260,15 @@ def live_capabilities(
         capabilities.append(Capability(kind="mcp_server", name=server, scope="mcp"))
     known = {_tool_prefix(server) for server in servers}
     plugin_prefixes = tuple(f"plugin_{entry['id'].split('@', 1)[0]}_" for entry in plugin_entries if isinstance(entry.get("id"), str))
-    for server, details in sorted((desktop or {}).items()):
+    for server, details in sorted(desktop["servers"].items()):
         # Servers of installed plugins follow that plugin's setting.
         if server in known or server.startswith(_CONNECTOR_PREFIX) or (plugin_prefixes and server.startswith(plugin_prefixes)):
             continue
         kind = "connector" if is_connector_id(server) else "desktop"
         capabilities.append(Capability(kind=kind, name=server, scope="Claude Desktop", details=details))
     capabilities.append(Capability(kind="connector", name="claude.ai", scope="claude.ai"))
+    for tool, tokens in _OPTIONAL_TOOLS.items():
+        capabilities.append(Capability(kind="tool", name=tool, scope="Built-in", details={"tokens": tokens}))
     return capabilities
 
 
@@ -238,9 +279,13 @@ def _tool_prefix(server: str) -> str:
 def plan_settings(profile: Profile, capabilities: list[Capability]) -> dict[str, Any]:
     """Settings entries that turn off everything the profile does not select."""
     selected = {id(capability) for capability in select_capabilities(Inventory(capabilities=capabilities), profile)}
+    if any(capability.kind == "skill" and capability.scope == "claude.ai sync" and id(capability) in selected for capability in capabilities):
+        # Desktop can only load the synced skills together, as one plugin.
+        selected |= {id(item) for item in capabilities if item.kind == "plugin" and item.name == _SYNCED_SKILLS_PLUGIN}
     off = [capability for capability in capabilities if id(capability) not in selected]
     changes: dict[str, Any] = {}
     plugins = {capability.details["id"]: False for capability in off if capability.kind == "plugin"}
+    plugins.update({item.details["desktop_id"]: False for item in off if item.kind == "plugin" and "desktop_id" in item.details})
     if plugins:
         changes["enabledPlugins"] = plugins
     skills = {capability.name: "off" for capability in off if capability.kind in {"skill", "bundled"}}
@@ -257,6 +302,7 @@ def plan_settings(profile: Profile, capabilities: list[Capability]) -> dict[str,
         for capability in off
         if capability.kind in {"mcp_server", "desktop"} or (capability.kind == "connector" and is_connector_id(capability.name))
     ]
+    deny += [capability.name for capability in off if capability.kind == "tool"]
     if deny:
         changes["permissions"] = {"deny": deny}
     return changes
@@ -390,6 +436,7 @@ def apply_profile(
             "so a profile applied here would never be used. Use --scope user to apply it to every folder, "
             "or open a project folder in Desktop first"
         )
+    states = [read_state(name, cwd, home) for name in SCOPES]
     if not dry_run:
         reset_profile(scope, cwd, home)
     if _is_unrestricted(profile):
@@ -397,7 +444,7 @@ def apply_profile(
     executable = executable or find_claude()
     before_text = _probe(cwd, executable, timeout)
     plugin_entries = _list_plugin_entries(executable)
-    capabilities = live_capabilities(before_text, plugin_entries, discover(home=home, cwd=cwd), desktop_servers(home))
+    capabilities = live_capabilities(before_text, plugin_entries, discover(home=home, cwd=cwd), _desktop_items(cwd, home, states, remember=not dry_run))
     changes = plan_settings(profile, capabilities)
     kept = {id(item) for item in select_capabilities(Inventory(capabilities=capabilities), profile)}
     off = [item for item in capabilities if id(item) not in kept]
@@ -406,7 +453,7 @@ def apply_profile(
         "scope": scope,
         "settings_path": str(target),
         "changes": changes,
-        "desktop_off": [item for item in describe_items(off, before_text) if item["source"] == "Claude Desktop"],
+        "desktop_off": [item for item in describe_items(off, before_text) if item["source"] == "Claude Desktop" and item["selector"].startswith(("connector:", "desktop:"))],
         "dry_run": dry_run,
         "before": _summary(parse_context_report(before_text)),
     }
