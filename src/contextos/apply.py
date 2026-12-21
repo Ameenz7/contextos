@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .bench import loaded_tokens, parse_context_report
+from .bench import loaded_tokens, parse_context_report, parse_token_count
 from .config import user_config_dir
 from .discovery import discover
 from .launch import _is_unrestricted, _list_plugin_entries
@@ -52,6 +52,64 @@ def parse_context_items(text: str) -> dict[str, Any]:
         elif section.startswith("mcp tools") and first != "Tool" and second not in servers:
             servers.append(second)
     return {"skills": skills, "mcp_servers": servers}
+
+
+def _item_tokens(text: str) -> dict[str, int]:
+    """Tokens per skill, plus the sum of each plugin's skills under `plugin:NAME`."""
+    tokens: dict[str, int] = {}
+    in_skills = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("###"):
+            in_skills = stripped.lstrip("#").strip().lower() == "skills"
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if not in_skills or len(cells) != 3:
+            continue
+        try:
+            value = parse_token_count(cells[2])
+        except ValueError:
+            continue
+        plugin, separator, _ = cells[0].partition(":")
+        key = f"plugin:{plugin}" if separator else cells[0]
+        tokens[key] = tokens.get(key, 0) + value
+    return tokens
+
+
+def describe_items(capabilities: list[Capability], report_text: str) -> list[dict[str, Any]]:
+    tokens = _item_tokens(report_text)
+    return [
+        {
+            "selector": f"{capability.kind}:{capability.name}",
+            "source": capability.scope,
+            "tokens": tokens.get(f"plugin:{capability.name}" if capability.kind == "plugin" else capability.name)
+            if capability.kind in {"plugin", "skill", "bundled"}
+            else None,
+        }
+        for capability in capabilities
+    ]
+
+
+def available_items(
+    cwd: Path | None = None,
+    home: Path | None = None,
+    executable: str | None = None,
+    timeout: float = 120,
+) -> list[dict[str, Any]]:
+    """Everything that can be a favorite, including what an applied profile turned off."""
+    cwd = cwd or Path.cwd()
+    home = home or Path.home()
+    executable = executable or find_claude()
+    text = _probe(cwd, executable, timeout)
+    capabilities = live_capabilities(text, _list_plugin_entries(executable), discover(home=home, cwd=cwd))
+    items: dict[str, dict[str, Any]] = {}
+    for scope in SCOPES:
+        for item in (read_state(scope, cwd, home) or {}).get("off", []):
+            items[item["selector"]] = item
+    for item in describe_items(capabilities, text):
+        items.setdefault(item["selector"], item)
+    order = {"plugin": 0, "connector": 1, "mcp_server": 2, "bundled": 3, "skill": 4}
+    return sorted(items.values(), key=lambda item: (order.get(item["selector"].split(":", 1)[0], 9), item["selector"]))
 
 
 def settings_path(scope: str, cwd: Path, home: Path) -> Path:
@@ -290,6 +348,8 @@ def apply_profile(
     plugin_entries = _list_plugin_entries(executable)
     capabilities = live_capabilities(before_text, plugin_entries, discover(home=home, cwd=cwd))
     changes = plan_settings(profile, capabilities)
+    kept = {id(item) for item in select_capabilities(Inventory(capabilities=capabilities), profile)}
+    off = [item for item in capabilities if id(item) not in kept]
     result: dict[str, Any] = {
         "profile": profile.name,
         "scope": scope,
@@ -314,6 +374,7 @@ def apply_profile(
             "settings_path": str(target),
             "settings_existed": settings_existed,
             "undo": undo,
+            "off": describe_items(off, before_text),
         },
     )
     if measure:

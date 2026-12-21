@@ -7,6 +7,7 @@
 - `contextos reset` restores exactly the entries `apply` changed. `contextos status` shows what is applied.
 - `--scope user` applies to every folder through `~/.claude/settings.json`.
 - `/contextos:apply` and `/contextos:reset` plugin commands.
+- `contextos favorites` and `/contextos:favorites` choose what to keep, with token costs. The new `favorites` profile and `@favorites` selector use that list.
 - `connector` selector kind.
 
 ## 1.1.0

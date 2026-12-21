@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import user_config_dir
+from .favorites import FAVORITES_SELECTOR, expand_favorites, load_favorites
 from .models import Capability, Inventory
 
 
@@ -36,6 +37,11 @@ BUILTIN_PROFILES = {
         name="instructions-only",
         description="Project instructions only.",
         include=["instruction:*"],
+    ),
+    "favorites": Profile(
+        name="favorites",
+        description="Project instructions, knowledge and your favorites.",
+        include=["instruction:*", "knowledge:*", FAVORITES_SELECTOR],
     ),
 }
 
@@ -80,6 +86,11 @@ def load_profiles(home: Path | None = None, cwd: Path | None = None) -> dict[str
                 raise ValueError(f"could not read profile {path}: {exc}") from exc
             profile = _profile_from_dict(data, path.stem)
             profiles[profile.name] = profile
+    if any(FAVORITES_SELECTOR in profile.include + profile.exclude for profile in profiles.values()):
+        favorites = load_favorites(home)
+        for profile in profiles.values():
+            profile.include = expand_favorites(profile.include, favorites)
+            profile.exclude = expand_favorites(profile.exclude, favorites)
     return profiles
 
 
