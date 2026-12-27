@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+### Changed
+- The README starts with how to use ContextOS in pi, and its header displays correctly on pi's package page.
+
 ## 1.3.1
 
 ### Changed
