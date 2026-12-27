@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+### Changed
+- The pi package is ready for npm as `pi-contextos`. `apply` keeps it on under that name too.
+
 ## 1.3.0
 
 ### Added

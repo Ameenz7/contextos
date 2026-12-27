@@ -1,7 +1,6 @@
 {
-  "name": "contextos",
-  "version": "1.3.0",
-  "private": true,
+  "name": "pi-contextos",
+  "version": "1.3.1",
   "description": "Choose what each pi session loads: turn off the packages, skills and extensions you don't use, and undo it with one command.",
   "author": "Ameenz7",
   "license": "MIT",
@@ -14,6 +13,13 @@
   "pi": {
     "extensions": ["./pi/contextos.ts"]
   },
+  "files": [
+    "bin/contextos",
+    "pi/",
+    "src/contextos/*.py",
+    "src/contextos/*.js",
+    "CHANGELOG.md"
+  ],
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
   }
