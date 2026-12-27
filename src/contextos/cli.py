@@ -271,7 +271,7 @@ def _apply_to_pi(profile, args) -> int:
     if args.dry_run:
         return 0
     _print_pi_saving(result["before"], result["after"])
-    print("Start a new pi session to use it. Undo with: contextos reset --target pi")
+    print("Start a new pi session to use it. Undo with: contextos reset --target pi (or /contextos reset inside pi)")
     return 0
 
 
