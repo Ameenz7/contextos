@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `inventory` and `measure` accept `--target pi` to inspect the pi coding agent. Claude Code stays the default.
+
 ## 1.2.2
 
 ### Added

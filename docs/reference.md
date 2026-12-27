@@ -7,9 +7,9 @@ The details behind the [README](../README.md).
 | Command | What it does |
 |---|---|
 | `init` | Creates `.contextos/config.json` and a project `minimal` profile. |
-| `inventory` | Lists discovered capabilities with their kind, scope and path. Add `--json` for JSON output. |
+| `inventory` | Lists discovered capabilities with their kind, scope and path. Add `--json` for JSON output, or `--target pi` to [inspect pi](#pi). |
 | `profiles` | Lists built-in and custom profiles. |
-| `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile`. |
+| `measure` | Counts and disk bytes per kind, with estimates labelled separately. Takes `--profile` and `--target pi`. |
 | `bench` | Runs a profile and a baseline (default `full`) through `/context` and compares their real token counts. |
 | `apply` | Writes a profile into Claude Code settings so new sessions start lean, including in Claude Desktop. `--scope user` for every folder, `--dry-run` to preview. |
 | `favorites` | Lists, picks, adds or removes what the `favorites` profile keeps. |
@@ -132,6 +132,16 @@ The launcher command is set in `.contextos/config.json` and supports `{profile}`
 ```json
 { "version": 1, "launcher": { "command": "claude" } }
 ```
+
+## pi
+
+`inventory --target pi` and `measure --target pi` inspect the [pi coding agent](https://pi.dev) instead of Claude Code. Both only read files. `launch`, `bench` and `apply` don't support pi yet.
+
+They list skills, prompt templates (`prompt`), extensions (`extension`), packages (`package`), MCP servers and instruction files, from `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), the project's `.pi` folder, `.agents/skills` and installed packages. Package filters and disabled resources in pi's settings are respected.
+
+- Project resources are listed even if you haven't trusted the project in pi yet.
+- Tools that extensions and MCP servers register can't be measured from files, so they're reported as unmeasurable.
+- Ignore files, brace globs and package entries with `autoload: false` aren't applied.
 
 ## Measured vs. estimated
 

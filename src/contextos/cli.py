@@ -20,8 +20,12 @@ from .launch import (
     materialize_launch_plan,
 )
 from .measure import measure_inventory
+from .pi_discovery import discover_pi
 from .profiles import get_profile, load_profiles, select_capabilities
 from .session import main as session_main
+
+
+_DISCOVERERS = {"claude": discover, "pi": discover_pi}
 
 
 def _print_inventory(inventory) -> None:
@@ -61,7 +65,7 @@ def _cmd_init(args) -> int:
 
 
 def _cmd_inventory(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     if args.json:
         print(json.dumps(inventory.to_dict(), indent=2))
     else:
@@ -82,7 +86,7 @@ def _cmd_session(_args) -> int:
 
 
 def _cmd_measure(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     selected = None
     if args.profile:
         profiles = load_profiles()
@@ -398,6 +402,15 @@ def _cmd_doctor(args) -> int:
     return 0 if all(check["ok"] for check in checks) else 1
 
 
+def _add_target_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--target",
+        choices=tuple(_DISCOVERERS),
+        default="claude",
+        help="coding agent to inspect (default: claude)",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="contextos", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -408,6 +421,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.set_defaults(func=_cmd_init)
 
     inventory_parser = subparsers.add_parser("inventory", help="discover installed capabilities")
+    _add_target_argument(inventory_parser)
     inventory_parser.add_argument("--json", action="store_true", help="emit JSON")
     inventory_parser.set_defaults(func=_cmd_inventory)
 
@@ -419,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     measure_parser = subparsers.add_parser("measure", help="measure discovered context overhead")
     measure_parser.add_argument("--profile", help="filter capabilities by profile")
+    _add_target_argument(measure_parser)
     measure_parser.add_argument("--json", action="store_true", help="emit JSON")
     measure_parser.set_defaults(func=_cmd_measure)
     launch_parser = subparsers.add_parser(
