@@ -5,6 +5,7 @@
 ### Added
 - `inventory` and `measure` accept `--target pi` to inspect the pi coding agent. Claude Code stays the default.
 - `launch PROFILE --target pi` starts one pi session with only what the profile selects.
+- `bench PROFILE --target pi` estimates the tokens a profile saves in pi, without sending a request.
 - `extension`, `package` and `prompt` selector kinds for pi.
 
 ## 1.2.2

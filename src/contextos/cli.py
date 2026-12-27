@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .apply import SCOPES, apply_profile, available_items, read_state, reset_profile
-from .bench import compare_reports, probe_repeatedly, record_benchmark
+from .bench import compare_reports, probe_repeatedly, record_benchmark, run_context_probe
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
 from .favorites import favorites_path, load_favorites, save_favorites, validate_selector
@@ -20,6 +20,7 @@ from .launch import (
     materialize_launch_plan,
 )
 from .measure import measure_inventory
+from .pi_bench import run_pi_probe
 from .pi_discovery import discover_pi
 from .pi_launch import materialize_pi_launch
 from .profiles import get_profile, load_profiles, select_capabilities
@@ -27,6 +28,7 @@ from .session import main as session_main
 
 
 _DISCOVERERS = {"claude": discover, "pi": discover_pi}
+_PROBES = {"claude": run_context_probe, "pi": run_pi_probe}
 
 
 def _print_inventory(inventory) -> None:
@@ -115,18 +117,9 @@ def _cmd_launch(args) -> int:
     inventory = _DISCOVERERS[args.target]()
     profiles = load_profiles()
     profile = get_profile(args.profile, profiles)
-    # The configured launcher is for Claude Code.
-    command = (args.command or "pi") if args.target == "pi" else _launcher_command(args)
-    plan = build_launch_plan(profile, inventory, command)
+    plan = build_launch_plan(profile, inventory, _launcher_command(args))
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(profile.name)
-    if args.target == "pi":
-        manifest, argv, env = materialize_pi_launch(plan, inventory, run_dir)
-    else:
-        manifest, argv, env = materialize_launch_plan(
-            plan,
-            run_dir,
-            require_enforcement=args.execute,
-        )
+    manifest, argv, env = _materialize(args.target, plan, inventory, run_dir, require_enforcement=args.execute)
     if args.json:
         print(
             json.dumps(
@@ -156,7 +149,16 @@ def _cmd_launch(args) -> int:
     return 0
 
 
+def _materialize(target, plan, inventory, run_dir, require_enforcement):
+    if target == "pi":
+        return materialize_pi_launch(plan, inventory, run_dir)
+    return materialize_launch_plan(plan, run_dir, require_enforcement=require_enforcement)
+
+
 def _launcher_command(args) -> str:
+    if args.target == "pi":
+        # The configured launcher is for Claude Code.
+        return args.command or "pi"
     launcher = load_config().get("launcher", {})
     default_command = launcher.get("command", "claude") if isinstance(launcher, dict) else "claude"
     return args.command or default_command
@@ -168,8 +170,9 @@ _VARIATION_WARNING_PERCENT = 5.0
 def _benchmark_profile(name, inventory, profiles, command, args):
     profile = get_profile(name, profiles)
     plan = build_launch_plan(profile, inventory, command)
-    manifest, argv, env = materialize_launch_plan(plan, default_run_dir(profile.name), require_enforcement=True)
-    report = probe_repeatedly(argv, env, runs=args.runs, timeout=args.timeout)
+    run_dir = default_run_dir(profile.name)
+    manifest, argv, env = _materialize(args.target, plan, inventory, run_dir, require_enforcement=True)
+    report = probe_repeatedly(argv, env, runs=args.runs, timeout=args.timeout, probe=_PROBES[args.target])
     if report["variation_percent"] > _VARIATION_WARNING_PERCENT:
         loaded = [run["loaded_tokens"] for run in report["runs"]]
         print(
@@ -183,7 +186,7 @@ def _benchmark_profile(name, inventory, profiles, command, args):
 
 
 def _cmd_bench(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     profiles = load_profiles()
     command = _launcher_command(args)
     baseline_manifest, baseline = _benchmark_profile(args.baseline, inventory, profiles, command, args)
@@ -215,6 +218,8 @@ def _cmd_bench(args) -> int:
     )
     if any("(deferred)" in row["category"] for row in comparison["rows"]):
         print("Deferred rows load only on demand and are not part of the total.")
+    if candidate.get("estimated"):
+        print("Token counts are estimates (4 characters per token). No request was sent.")
     print(f"Manifests: {baseline_manifest} {profile_manifest}")
     return 0
 
@@ -455,10 +460,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     bench_parser = subparsers.add_parser(
         "bench",
-        help="compare a profile's real session-start context with a baseline using /context",
+        help="compare a profile's real session-start context with a baseline",
     )
     bench_parser.add_argument("profile", help="profile name")
     bench_parser.add_argument("--baseline", default="full", help="profile to compare against (default: full)")
+    _add_target_argument(bench_parser)
     bench_parser.add_argument("--command", help="launcher command, as for launch")
     bench_parser.add_argument(
         "--runs",
@@ -466,7 +472,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=3,
         help="probes per profile; the run with the most context loaded is kept (default: 3)",
     )
-    bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
+    bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each probe")
     bench_parser.add_argument("--json", action="store_true", help="emit JSON")
     bench_parser.set_defaults(func=_cmd_bench)
 
