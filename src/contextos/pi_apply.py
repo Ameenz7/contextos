@@ -35,7 +35,7 @@ from .pi_resources import package_location, string_list
 from .profiles import Profile, mentions_kind, select_capabilities
 
 # Keep /contextos available, so a profile can be undone from inside pi.
-_KEPT_PACKAGES = {"contextos"}
+_KEPT_PACKAGES = {"contextos", "pi-contextos"}  # the git and npm names
 
 
 @dataclass

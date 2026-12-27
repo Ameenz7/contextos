@@ -93,11 +93,17 @@ class PiApplyTests(unittest.TestCase):
         self.assertEqual(self.config(), original)
 
     def test_contextos_itself_stays_on(self):
-        self.write(self.agent / "git/github.com/Ameenz7/contextos/extensions/contextos.ts")
-        self.write(self.settings, {"packages": ["git:github.com/Ameenz7/contextos", "npm:tools"]})
-        result = self.apply()
-        self.assertEqual(self.loaded(), {"extension:contextos"})
-        self.assertNotIn("package:contextos", result["off"])
+        installs = {
+            "git:github.com/Ameenz7/contextos": "git/github.com/Ameenz7/contextos",
+            "npm:pi-contextos": "npm/node_modules/pi-contextos",
+        }
+        for source, location in installs.items():
+            with self.subTest(source=source):
+                self.write(self.agent / location / "extensions/contextos.ts")
+                self.write(self.settings, {"packages": [source, "npm:tools"]})
+                self.assertIn("package:tools", self.apply()["off"])
+                self.assertEqual(self.loaded(), {"extension:contextos"})
+                reset_pi_profile(self.home)
 
     def test_existing_filters_are_extended_and_restored(self):
         self.write(self.settings, {"packages": [{"source": "npm:tools", "skills": ["!skills/two"]}], "skills": ["-skills/x"]})
