@@ -1,10 +1,12 @@
-<p align="center">
-  <a href="https://github.com/Ameenz7/contextos"><img src="assets/icon.png" alt="ContextOS logo" width="96"></a>
-</p>
+```text
+ ▄█████▄     █████  ████  ██  ██ ██████ ██████ ██  ██ ██████  ████   █████
+██▀ ▄▄▄▄▄   ██     ██  ██ ███ ██   ██   ██      ████    ██   ██  ██ ██
+██  ███     ██     ██  ██ ██████   ██   █████    ██     ██   ██  ██  ████
+██▄ ░░ ▄▄   ██     ██  ██ ██ ███   ██   ██      ████    ██   ██  ██     ██
+ ▀█████▀     █████  ████  ██  ██   ██   ██████ ██  ██   ██    ████  █████
 
-<h1 align="center">ContextOS</h1>
-
-<p align="center">Load only what each session needs, in Claude Desktop, Claude Code and pi.</p>
+Load only what each session needs, in Claude Desktop, Claude Code and pi.
+```
 
 <p align="center">
   <a href="https://github.com/Ameenz7/contextos/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ameenz7/contextos/tests.yml?branch=main&style=flat-square&label=tests&color=2DD4BF" alt="Tests"></a>
