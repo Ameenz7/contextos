@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,8 @@ from .pi_resources import (
     string_list,
 )
 
-_KINDS = {"extensions": "extension", "skills": "skill", "prompts": "prompt"}
+RESOURCE_KINDS = {"extensions": "extension", "skills": "skill", "prompts": "prompt"}
+MCP_EXTENSION = "builtin:mcp"
 _AUTO_FINDERS = {"extensions": find_extensions, "skills": find_skills, "prompts": find_markdown}
 # pi loads the first match in each directory.
 CONTEXT_FILES = ("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD")
@@ -40,16 +42,17 @@ _UNMEASURABLE = (
 
 
 @dataclass(frozen=True)
-class _ConfigRoot:
+class ConfigRoot:
     """A directory holding pi settings and resources: the agent directory or a project's .pi."""
 
     scope: str
     path: Path
     settings: dict[str, Any]
+    mcp: dict[str, Any]
 
     @classmethod
-    def load(cls, scope: str, path: Path) -> _ConfigRoot:
-        return cls(scope, path, load_json(path / "settings.json") or {})
+    def load(cls, scope: str, path: Path) -> ConfigRoot:
+        return cls(scope, path, load_json(path / "settings.json") or {}, load_json(path / "mcp.json") or {})
 
 
 def agent_dir(home: Path) -> Path:
@@ -60,14 +63,14 @@ def agent_dir(home: Path) -> Path:
 def discover_pi(home: Path | None = None, cwd: Path | None = None) -> Inventory:
     home = home or Path.home()
     cwd = cwd or Path.cwd()
-    user = _ConfigRoot.load("user", agent_dir(home))
-    project = _ConfigRoot.load("project", cwd / ".pi")
+    user = ConfigRoot.load("user", agent_dir(home))
+    project = ConfigRoot.load("project", cwd / ".pi")
     capabilities = [
         *_configured_resources(project, home),
-        *_configured_resources(user, home),
-        *_agents_skills(user, project, home, cwd),
+        *_project_agents_skills(project, home, cwd),
+        *user_resources(user, home),
         *_packages(user, project, home),
-        *_mcp_servers(user, project),
+        *mcp_servers(user, project),
         *_instructions(user, project, cwd),
     ]
     return Inventory(
@@ -77,7 +80,7 @@ def discover_pi(home: Path | None = None, cwd: Path | None = None) -> Inventory:
     )
 
 
-def _configured_resources(root: _ConfigRoot, home: Path) -> Iterator[Capability]:
+def _configured_resources(root: ConfigRoot, home: Path) -> Iterator[Capability]:
     """Yield resources from the root's own directories and its settings paths."""
     for resource_type in RESOURCE_TYPES:
         entries = string_list(root.settings.get(resource_type))
@@ -88,18 +91,23 @@ def _configured_resources(root: _ConfigRoot, home: Path) -> Iterator[Capability]
         yield from _resources(enabled, resource_type, root.scope, source=str(root.path))
 
 
-def _agents_skills(user: _ConfigRoot, project: _ConfigRoot, home: Path, cwd: Path) -> Iterator[Capability]:
-    """Yield skills from the shared `.agents/skills` directories."""
-    user_directory = home / ".agents" / "skills"
-    locations = [
-        (project, directory / ".agents" / "skills")
-        for directory in _repository_directories(cwd)
-        if directory / ".agents" / "skills" != user_directory
-    ]
-    for root, directory in [*locations, (user, user_directory)]:
-        overrides = override_entries(string_list(root.settings.get("skills")))
-        enabled = [path for path in find_agents_skills(directory) if is_enabled(path, overrides, directory.parent)]
-        yield from _resources(enabled, "skills", root.scope, source=str(directory))
+def user_resources(user: ConfigRoot, home: Path) -> Iterator[Capability]:
+    """Yield the user's own resources, without packages."""
+    yield from _configured_resources(user, home)
+    yield from _agents_skills(user, home / ".agents" / "skills")
+
+
+def _project_agents_skills(project: ConfigRoot, home: Path, cwd: Path) -> Iterator[Capability]:
+    for directory in _repository_directories(cwd):
+        if directory != home:
+            yield from _agents_skills(project, directory / ".agents" / "skills")
+
+
+def _agents_skills(root: ConfigRoot, directory: Path) -> Iterator[Capability]:
+    """Yield skills from a shared `.agents/skills` directory, filtered by the root's settings."""
+    overrides = override_entries(string_list(root.settings.get("skills")))
+    enabled = [path for path in find_agents_skills(directory) if is_enabled(path, overrides, directory.parent)]
+    yield from _resources(enabled, "skills", root.scope, source=str(directory))
 
 
 def _repository_directories(cwd: Path) -> Iterator[Path]:
@@ -112,33 +120,43 @@ def _repository_directories(cwd: Path) -> Iterator[Path]:
             return
 
 
-def _packages(user: _ConfigRoot, project: _ConfigRoot, home: Path) -> Iterator[Capability]:
-    """Yield each package followed by its resources. A project entry replaces the user's."""
-    packages: dict[str, tuple[_ConfigRoot, str, Path, dict[str, Any]]] = {}
+def _packages(user: ConfigRoot, project: ConfigRoot, home: Path) -> Iterator[Capability]:
+    """Yield every package's capabilities. A project entry replaces the user's."""
+    packages: dict[str, list[Capability]] = {}
     for root in (user, project):
-        declared = root.settings.get("packages")
-        for entry in declared if isinstance(declared, list) else []:
-            filters = entry if isinstance(entry, dict) else {"source": entry}
-            source = filters.get("source")
-            # `autoload: false` only adjusts the user's entry, so it must not replace it.
-            if not isinstance(source, str) or filters.get("autoload") is False:
-                continue
-            name, path = package_location(source, root.path, home)
-            identity = str(path.relative_to(root.path)) if path.is_relative_to(root.path) else str(path)
-            packages[identity] = (root, name, path, filters)
-    for root, name, path, filters in packages.values():
-        yield Capability(
-            kind="package",
-            name=name,
-            scope=root.scope,
-            path=str(path),
-            source=filters["source"],
-            details={"installed": path.exists()},
-        )
-        details = {"package": name, "package_scope": root.scope}
-        for resource_type in RESOURCE_TYPES:
-            files = package_resources(path, resource_type, filters)
-            yield from _resources(files, resource_type, "package", filters["source"], details)
+        for entry in package_entries(root.settings):
+            capabilities = list(package_capabilities(root, entry, home))
+            if capabilities:
+                path = Path(capabilities[0].path or "")
+                identity = str(path.relative_to(root.path)) if path.is_relative_to(root.path) else str(path)
+                packages[identity] = capabilities
+    return chain.from_iterable(packages.values())
+
+
+def package_entries(settings: dict[str, Any]) -> list[Any]:
+    entries = settings.get("packages")
+    return entries if isinstance(entries, list) else []
+
+
+def package_capabilities(root: ConfigRoot, entry: Any, home: Path) -> Iterator[Capability]:
+    """Yield the package that a settings entry declares, followed by its enabled resources."""
+    filters = entry if isinstance(entry, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else entry
+    # `autoload: false` only adjusts another entry, so it declares no package of its own.
+    if not isinstance(source, str) or (filters or {}).get("autoload") is False:
+        return
+    name, path = package_location(source, root.path, home)
+    yield Capability(
+        kind="package",
+        name=name,
+        scope=root.scope,
+        path=str(path),
+        source=source,
+        details={"installed": path.exists()},
+    )
+    details = {"package": name, "package_scope": root.scope}
+    for resource_type in RESOURCE_TYPES:
+        yield from _resources(package_resources(path, resource_type, filters), resource_type, "package", source, details)
 
 
 def _resources(
@@ -157,7 +175,7 @@ def _resources(
         if is_skill and not re.search(r"^description:", metadata, re.MULTILINE):
             continue
         yield Capability(
-            kind=_KINDS[resource_type],
+            kind=RESOURCE_KINDS[resource_type],
             name=_resource_name(path, details.get("package")),
             scope=scope,
             path=str(path),
@@ -183,11 +201,13 @@ def _prompt_chars(metadata: str) -> int:
     return 0 if is_command_only else len(metadata)
 
 
-def _mcp_servers(user: _ConfigRoot, project: _ConfigRoot) -> Iterator[Capability]:
-    """Yield enabled servers. A project entry overrides the user's server of the same name."""
-    servers: dict[str, tuple[_ConfigRoot, dict[str, Any]]] = {}
-    for root in (user, project):
-        declared = (load_json(root.path / "mcp.json") or {}).get("mcpServers")
+def mcp_servers(*roots: ConfigRoot) -> Iterator[Capability]:
+    """Yield enabled servers. A later root overrides an earlier root's server of the same name."""
+    if not _is_mcp_supported(roots):
+        return
+    servers: dict[str, tuple[ConfigRoot, dict[str, Any]]] = {}
+    for root in roots:
+        declared = root.mcp.get("mcpServers")
         for name, config in declared.items() if isinstance(declared, dict) else ():
             if not isinstance(config, dict):
                 continue
@@ -203,7 +223,19 @@ def _mcp_servers(user: _ConfigRoot, project: _ConfigRoot) -> Iterator[Capability
             yield Capability(kind="mcp_server", name=name, scope=root.scope, path=path, source="mcp_config")
 
 
-def _instructions(user: _ConfigRoot, project: _ConfigRoot, cwd: Path) -> Iterator[Capability]:
+def _is_mcp_supported(roots: Iterable[ConfigRoot]) -> bool:
+    """Tell whether pi's built-in MCP extension is on. The last root that mentions it decides."""
+    is_supported = True
+    for root in roots:
+        entries = string_list(root.settings.get("extensions"))
+        if f"-{MCP_EXTENSION}" in entries:
+            is_supported = False
+        elif f"+{MCP_EXTENSION}" in entries:
+            is_supported = True
+    return is_supported
+
+
+def _instructions(user: ConfigRoot, project: ConfigRoot, cwd: Path) -> Iterator[Capability]:
     """Yield context files from the agent directory, cwd and every parent, then system prompt files."""
     locations = [(user.scope, user.path), *((project.scope, path) for path in (cwd, *cwd.parents))]
     for scope, directory in locations:

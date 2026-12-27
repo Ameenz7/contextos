@@ -9,7 +9,7 @@ from typing import Any
 from .files import load_json
 from .launch import is_unrestricted, prepare_run_dir, render_base_argv, session_environment, write_json
 from .models import Capability, Inventory
-from .pi_discovery import CONTEXT_FILES, agent_dir
+from .pi_discovery import CONTEXT_FILES, MCP_EXTENSION, agent_dir
 from .profiles import Profile
 
 _RESOURCE_FLAGS = {"extension": "--extension", "skill": "--skill", "prompt": "--prompt-template"}
@@ -51,7 +51,7 @@ def _mcp_flags(selected: list[Capability], inventory: Inventory) -> list[str]:
     kept = {capability.name for capability in selected if capability.kind == "mcp_server"}
     if not kept:
         return []
-    flags = ["--extension", "builtin:mcp"]
+    flags = ["--extension", MCP_EXTENSION]
     # pi can't skip a single configured server, so hide the tools of the others.
     hidden = [server.name for server in inventory.by_kind("mcp_server") if server.name not in kept]
     if hidden:

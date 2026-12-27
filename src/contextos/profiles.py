@@ -110,6 +110,11 @@ def matches_selector(capability: Capability, selector: str) -> bool:
     return capability.kind == kind and fnmatchcase(capability.name, pattern)
 
 
+def mentions_kind(profile: Profile, kind: str) -> bool:
+    """Tell whether a profile can select anything of this kind, installed or not."""
+    return any(selector == "*" or selector.startswith(f"{kind}:") for selector in profile.include)
+
+
 def select_capabilities(inventory: Inventory, profile: Profile) -> list[Capability]:
     included = [
         capability

@@ -20,10 +20,11 @@ from .launch import (
     materialize_launch_plan,
 )
 from .measure import measure_inventory
+from .pi_apply import apply_pi_profile, read_pi_state, reset_pi_profile
 from .pi_bench import run_pi_probe
 from .pi_discovery import discover_pi
 from .pi_launch import materialize_pi_launch
-from .profiles import get_profile, load_profiles, select_capabilities
+from .profiles import get_profile, load_profiles, mentions_kind, select_capabilities
 from .session import main as session_main
 
 
@@ -243,11 +244,54 @@ def _describe_changes(changes) -> list[str]:
     return lines or ["nothing to turn off"]
 
 
+def _claude_scope(args) -> str:
+    return args.scope or "project"
+
+
+def _reject_project_scope(args) -> None:
+    if args.scope == "project":
+        raise ValueError("pi profiles apply to every folder; pi's project settings can't turn off your own resources")
+
+
+def _apply_to_pi(profile, args) -> int:
+    _reject_project_scope(args)
+    result = apply_pi_profile(profile, dry_run=args.dry_run, measure=not args.no_measure, timeout=args.timeout)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    if result.get("reset_only"):
+        verb = "would be" if args.dry_run else "was"
+        print(f"{profile.name} loads everything, so any applied profile {verb} removed from {result['settings_path']}.")
+        return 0
+    verb = "Would apply" if args.dry_run else "Applied"
+    print(f"{verb} profile {profile.name} to {result['settings_path']}")
+    print(f"  off ({len(result['off'])}): {', '.join(result['off']) or 'nothing'}")
+    if not mentions_kind(profile, "instruction"):
+        print("  Instruction files such as AGENTS.md still load; pi has no setting for them.")
+    if args.dry_run:
+        return 0
+    _print_pi_saving(result["before"], result["after"])
+    print("Start a new pi session to use it. Undo with: contextos reset --target pi")
+    return 0
+
+
+def _print_pi_saving(before, after) -> None:
+    error = before.get("error") or after.get("error")
+    if error:
+        print(f"Could not measure the saving: {error}")
+    elif before and after:
+        start, end = before["session_start_tokens"], after["session_start_tokens"]
+        print(f"Session start, estimated: {start:,} -> {end:,} tokens ({start - end:,} saved).")
+
+
 def _cmd_apply(args) -> int:
     profile = get_profile(args.profile, load_profiles())
+    if args.target == "pi":
+        return _apply_to_pi(profile, args)
+    scope = _claude_scope(args)
     result = apply_profile(
         profile,
-        scope=args.scope,
+        scope=scope,
         dry_run=args.dry_run,
         measure=not args.no_measure,
         timeout=args.timeout,
@@ -277,8 +321,8 @@ def _cmd_apply(args) -> int:
         if desktop_off:
             print("Claude Desktop loads more than the terminal, so run /context in a new Desktop session for its number.")
     if not result["dry_run"]:
-        where = "this folder" if args.scope == "project" else "every folder"
-        print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if args.scope == "user" else ""))
+        where = "this folder" if scope == "project" else "every folder"
+        print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if scope == "user" else ""))
     return 0
 
 
@@ -347,9 +391,14 @@ def _cmd_favorites(args) -> int:
 
 
 def _cmd_reset(args) -> int:
-    state = reset_profile(args.scope)
+    if args.target == "pi":
+        _reject_project_scope(args)
+        state, where = reset_pi_profile(), "to pi"
+    else:
+        scope = _claude_scope(args)
+        state, where = reset_profile(scope), f"at {scope} scope"
     if state is None:
-        print(f"No profile is applied at {args.scope} scope.")
+        print(f"No profile is applied {where}.")
         return 0
     print(f"Removed profile {state['profile']} from {state['settings_path']}. New sessions load everything again.")
     return 0
@@ -358,6 +407,7 @@ def _cmd_reset(args) -> int:
 def _cmd_status(args) -> int:
     cwd, home = Path.cwd(), Path.home()
     states = {scope: read_state(scope, cwd, home) for scope in SCOPES}
+    states["pi"] = read_pi_state(home)
     if args.json:
         print(json.dumps(states, indent=2))
         return 0
@@ -478,17 +528,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     apply_parser = subparsers.add_parser(
         "apply",
-        help="write a profile into Claude Code settings so new sessions, including Claude Desktop, start lean",
+        help="write a profile into Claude Code or pi settings so new sessions, including Claude Desktop, start lean",
     )
     apply_parser.add_argument("profile", help="profile name")
     apply_parser.add_argument(
         "--scope",
         choices=SCOPES,
-        default="project",
-        help="project: .claude/settings.local.json in this folder (default); user: ~/.claude/settings.json for every folder",
+        help="project: .claude/settings.local.json in this folder (default); user: ~/.claude/settings.json for every "
+        "folder. pi always uses its user settings",
     )
+    _add_target_argument(apply_parser)
     apply_parser.add_argument("--dry-run", action="store_true", help="show what would change without writing")
-    apply_parser.add_argument("--no-measure", action="store_true", help="skip the before/after /context measurement")
+    apply_parser.add_argument("--no-measure", action="store_true", help="skip the before/after measurement")
     apply_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
     apply_parser.add_argument("--json", action="store_true", help="emit JSON")
     apply_parser.set_defaults(func=_cmd_apply)
@@ -507,7 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
     favorites_parser.set_defaults(func=_cmd_favorites)
 
     reset_parser = subparsers.add_parser("reset", help="undo apply and restore the previous settings")
-    reset_parser.add_argument("--scope", choices=SCOPES, default="project", help="scope to reset (default: project)")
+    reset_parser.add_argument("--scope", choices=SCOPES, help="scope to reset (default: project)")
+    _add_target_argument(reset_parser)
     reset_parser.set_defaults(func=_cmd_reset)
 
     status_parser = subparsers.add_parser("status", help="show which profile is applied")

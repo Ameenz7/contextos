@@ -45,7 +45,8 @@ class PiDiscoveryTests(unittest.TestCase):
         self.write(package / "skills/one/SKILL.md", SKILL)
         self.write(package / "skills/two/SKILL.md", SKILL)
         self.write(package / "extensions/web.ts")
-        entry = {"source": "npm:@demo/tools@1.0.0", **(filters or {})}
+        source = "npm:@demo/tools@1.0.0"
+        entry = source if filters is None else {"source": source, **filters}
         self.write(self.agent / "settings.json", {"packages": [entry]})
 
     def test_empty_setup_has_no_capabilities(self):
@@ -85,6 +86,18 @@ class PiDiscoveryTests(unittest.TestCase):
         self.add_package(manifest={"extensions": ["./extensions"]})
         self.assertEqual(self.names("skill"), [])
         self.assertEqual(self.names("extension"), ["web"])
+
+    def test_filtered_package_falls_back_to_directories_its_manifest_omits(self):
+        self.add_package(manifest={"extensions": ["./extensions"]}, filters={"extensions": []})
+        self.assertEqual(self.names("skill"), ["one", "two"])
+        self.assertEqual(self.names("extension"), [])
+
+    def test_mcp_servers_are_hidden_when_mcp_is_off(self):
+        self.write(self.agent / "mcp.json", {"mcpServers": {"demo": {"command": "x"}}})
+        self.write(self.agent / "settings.json", {"extensions": ["-builtin:mcp"]})
+        self.assertEqual(self.names("mcp_server"), [])
+        self.write(self.cwd / ".pi/settings.json", {"extensions": ["+builtin:mcp"]})
+        self.assertEqual(self.names("mcp_server"), ["demo"])
 
     def test_package_index_extension_is_named_after_its_package(self):
         self.add_package(manifest={"extensions": ["./dist"]})

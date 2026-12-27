@@ -6,7 +6,11 @@
 - `inventory` and `measure` accept `--target pi` to inspect the pi coding agent. Claude Code stays the default.
 - `launch PROFILE --target pi` starts one pi session with only what the profile selects.
 - `bench PROFILE --target pi` estimates the tokens a profile saves in pi, without sending a request.
+- `apply PROFILE --target pi` and `reset --target pi` turn resources off for every new pi session and undo it.
 - `extension`, `package` and `prompt` selector kinds for pi.
+
+### Fixed
+- Editing a settings file keeps its permissions, and keeps it a symlink if it was one.
 
 ## 1.2.2
 

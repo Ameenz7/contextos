@@ -168,19 +168,26 @@ def _pi_manifest(directory: Path) -> dict[str, Any]:
     return manifest if isinstance(manifest, dict) else {}
 
 
-def package_resources(root: Path, resource_type: str, filters: dict[str, Any]) -> list[Path]:
-    """List a package's resources that its manifest exposes and the user's filters keep."""
-    if filters.get(resource_type) == []:
+def package_resources(root: Path, resource_type: str, filters: dict[str, Any] | None) -> list[Path]:
+    """List a package's resources that its manifest exposes and the user's filters keep.
+
+    `filters` is the object form of a settings entry, or None for a plain source string.
+    """
+    if filters is not None and filters.get(resource_type) == []:
         return []
     manifest = _pi_manifest(root)
-    # A manifest that lists any resource replaces the conventional directories.
-    if any(name in manifest for name in (*RESOURCE_TYPES, "themes")):
-        entries = string_list(manifest.get(resource_type))
+    is_listed = resource_type in manifest
+    lists_others = any(name in manifest for name in (*RESOURCE_TYPES, "themes"))
+    if is_listed:
+        entries = string_list(manifest[resource_type])
+    elif lists_others and filters is None:
+        # With the object form, pi falls back to the conventional directory instead.
+        entries = []
     else:
         entries = [resource_type]
     paths = [path for entry in plain_entries(entries) for path in _expand_entry(root, entry)]
     exposed_by = override_entries(entries)
-    kept_by = string_list(filters.get(resource_type))
+    kept_by = string_list((filters or {}).get(resource_type))
     return [
         path
         for path in expand_paths(paths, resource_type)

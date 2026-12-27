@@ -135,7 +135,7 @@ The launcher command is set in `.contextos/config.json` and supports `{profile}`
 
 ## pi
 
-`inventory --target pi` and `measure --target pi` inspect the [pi coding agent](https://pi.dev) instead of Claude Code. Both only read files. `launch PROFILE --target pi` starts pi with only what the profile selects. `bench PROFILE --target pi` estimates what that saves. `apply` doesn't support pi yet.
+`inventory --target pi` and `measure --target pi` inspect the [pi coding agent](https://pi.dev) instead of Claude Code. Both only read files. `launch PROFILE --target pi` starts pi with only what the profile selects. `bench PROFILE --target pi` estimates what that saves, and `apply PROFILE --target pi` uses it for every new session.
 
 They list skills, prompt templates (`prompt`), extensions (`extension`), packages (`package`), MCP servers and instruction files, from `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), the project's `.pi` folder, `.agents/skills` and installed packages. Package filters and disabled resources in pi's settings are respected.
 
@@ -168,6 +168,28 @@ This starts pi with each profile's exact launch arguments and a small ContextOS 
 - Token counts are estimates: characters divided by 4, as pi does. Real counts depend on the model and can be noticeably higher, so rely on the percentage more than the totals.
 - Your other extensions run as usual during the benchmark. One that calls a model by itself could still spend tokens.
 - Only sizes are saved in the manifest, never the prompt text.
+
+### Apply a profile to pi
+
+```bash
+contextos apply minimal --target pi --dry-run   # show what would be turned off
+contextos apply minimal --target pi
+contextos reset --target pi
+```
+
+| What | Setting in `~/.pi/agent` |
+|---|---|
+| Package resources | `packages` filters in `settings.json` |
+| Your own extensions, skills and prompts | `-path` entries in `settings.json` |
+| MCP, if the profile has no `mcp_server` selector | `-builtin:mcp` in `settings.json` |
+| Single MCP servers | `enabled: false` in `mcp.json` |
+
+- It always applies to every folder. A project's own `.pi` resources still load there.
+- `reset` undoes only these edits, so packages you add or update in the meantime are kept. Copies of both files from before `apply` are in `~/.config/contextos/pi-backup`.
+- Anything you install after `apply` is on until you apply again.
+- Instruction files such as `AGENTS.md` always load, because pi has no setting for them.
+- `inventory`, `launch` and `bench` only see what's still on. Run `reset` first to compare with your full setup.
+- Close other pi sessions first if you change settings in them, so they don't write at the same moment.
 
 ## Measured vs. estimated
 
