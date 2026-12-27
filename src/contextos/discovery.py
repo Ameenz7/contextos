@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .files import frontmatter, load_json, read_text
 from .models import Capability, Inventory
 
-_MAX_TEXT_BYTES = 1_000_000
 _INSTRUCTION_FILES = (
     "CLAUDE.md",
     "AGENTS.md",
@@ -21,22 +21,6 @@ _KNOWLEDGE_PATHS = (
 )
 
 
-def _read_text(path: Path) -> tuple[str, int]:
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        data = handle.read(_MAX_TEXT_BYTES + 1)
-    return data.decode("utf-8", errors="ignore"), size
-
-
-def _frontmatter_chars(text: str) -> int:
-    if not text.startswith("---"):
-        return 0
-    end = text.find("\n---", 3)
-    if end == -1:
-        return 0
-    return len(text[3:end])
-
-
 def _add_skills(
     capabilities: list[Capability],
     root: Path,
@@ -46,7 +30,7 @@ def _add_skills(
     if not root.is_dir():
         return
     for skill_file in sorted(root.glob("*/SKILL.md")):
-        text, size = _read_text(skill_file)
+        text, size = read_text(skill_file)
         details: dict[str, Any] = {}
         if plugin:
             details["plugin"] = plugin
@@ -58,7 +42,7 @@ def _add_skills(
                 path=str(skill_file),
                 source=str(root),
                 disk_bytes=size,
-                metadata_chars=_frontmatter_chars(text),
+                metadata_chars=len(frontmatter(text)),
                 details=details,
             )
         )
@@ -82,16 +66,6 @@ def _add_commands_and_agents(capabilities: list[Capability], root: Path, scope: 
             )
 
 
-def _load_json(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def _discover_mcp_and_hooks(capabilities: list[Capability], home: Path, cwd: Path) -> None:
     settings_files = (
         ("user", home / ".claude.json"),
@@ -100,7 +74,7 @@ def _discover_mcp_and_hooks(capabilities: list[Capability], home: Path, cwd: Pat
         ("project", cwd / ".claude" / "mcp.json"),
     )
     for scope, path in settings_files:
-        data = _load_json(path)
+        data = load_json(path)
         if data is None:
             continue
         servers = data.get("mcpServers")

@@ -25,7 +25,8 @@ from .bench import loaded_tokens, parse_context_report, parse_token_count
 from .config import user_config_dir
 from .desktop import desktop_inventory, is_connector_id, is_scratch_folder
 from .discovery import discover
-from .launch import _is_unrestricted, _list_plugin_entries
+from .files import read_json_object, write_json_atomic
+from .launch import _list_plugin_entries, is_unrestricted
 from .models import Capability, Inventory
 from .profiles import Profile, select_capabilities
 
@@ -149,25 +150,6 @@ def state_path(scope: str, cwd: Path, home: Path) -> Path:
     if scope == "project":
         return cwd / ".contextos" / "applied.json"
     return user_config_dir(home) / "applied-user.json"
-
-
-def _read_json_object(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8") or "{}")
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path} is not valid JSON ({exc}); fix it before applying a profile") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return data
-
-
-def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".contextos-tmp")
-    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
 
 
 def find_claude(name: str = "claude") -> str:
@@ -392,7 +374,7 @@ def read_state(scope: str, cwd: Path, home: Path) -> dict[str, Any] | None:
     path = state_path(scope, cwd, home)
     if not path.is_file():
         return None
-    return _read_json_object(path)
+    return read_json_object(path)
 
 
 def reset_profile(scope: str, cwd: Path | None = None, home: Path | None = None) -> dict[str, Any] | None:
@@ -403,12 +385,12 @@ def reset_profile(scope: str, cwd: Path | None = None, home: Path | None = None)
     if state is None:
         return None
     target = Path(state["settings_path"])
-    settings = _read_json_object(target)
+    settings = read_json_object(target)
     _unmerge(settings, state["undo"])
     if not settings and not state.get("settings_existed", True):
         target.unlink(missing_ok=True)
     else:
-        _write_json_atomic(target, settings)
+        write_json_atomic(target, settings)
     state_path(scope, cwd, home).unlink()
     return state
 
@@ -439,7 +421,7 @@ def apply_profile(
     states = [read_state(name, cwd, home) for name in SCOPES]
     if not dry_run:
         reset_profile(scope, cwd, home)
-    if _is_unrestricted(profile):
+    if is_unrestricted(profile):
         return {"profile": profile.name, "scope": scope, "settings_path": str(target), "changes": {}, "reset_only": True}
     executable = executable or find_claude()
     before_text = _probe(cwd, executable, timeout)
@@ -460,10 +442,10 @@ def apply_profile(
     if dry_run:
         return result
     settings_existed = target.exists()
-    settings = _read_json_object(target)
+    settings = read_json_object(target)
     undo = _merge(settings, changes)
-    _write_json_atomic(target, settings)
-    _write_json_atomic(
+    write_json_atomic(target, settings)
+    write_json_atomic(
         state_path(scope, cwd, home),
         {
             "version": 1,

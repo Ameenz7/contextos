@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .apply import SCOPES, apply_profile, available_items, read_state, reset_profile
-from .bench import compare_reports, probe_repeatedly, record_benchmark
+from .bench import compare_reports, probe_repeatedly, record_benchmark, run_context_probe
 from .config import load_config, project_config_dir, user_config_dir, write_project_config
 from .discovery import discover
 from .favorites import favorites_path, load_favorites, save_favorites, validate_selector
@@ -20,8 +20,16 @@ from .launch import (
     materialize_launch_plan,
 )
 from .measure import measure_inventory
-from .profiles import get_profile, load_profiles, select_capabilities
+from .pi_apply import apply_pi_profile, read_pi_state, reset_pi_profile
+from .pi_bench import run_pi_probe
+from .pi_discovery import discover_pi
+from .pi_launch import materialize_pi_launch
+from .profiles import get_profile, load_profiles, mentions_kind, select_capabilities
 from .session import main as session_main
+
+
+_DISCOVERERS = {"claude": discover, "pi": discover_pi}
+_PROBES = {"claude": run_context_probe, "pi": run_pi_probe}
 
 
 def _print_inventory(inventory) -> None:
@@ -61,7 +69,7 @@ def _cmd_init(args) -> int:
 
 
 def _cmd_inventory(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     if args.json:
         print(json.dumps(inventory.to_dict(), indent=2))
     else:
@@ -82,7 +90,7 @@ def _cmd_session(_args) -> int:
 
 
 def _cmd_measure(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     selected = None
     if args.profile:
         profiles = load_profiles()
@@ -107,17 +115,12 @@ def _cmd_measure(args) -> int:
 
 
 def _cmd_launch(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     profiles = load_profiles()
     profile = get_profile(args.profile, profiles)
-    command = _launcher_command(args)
-    plan = build_launch_plan(profile, inventory, command)
+    plan = build_launch_plan(profile, inventory, _launcher_command(args))
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(profile.name)
-    manifest, argv, env = materialize_launch_plan(
-        plan,
-        run_dir,
-        require_enforcement=args.execute,
-    )
+    manifest, argv, env = _materialize(args.target, plan, inventory, run_dir, require_enforcement=args.execute)
     if args.json:
         print(
             json.dumps(
@@ -147,7 +150,16 @@ def _cmd_launch(args) -> int:
     return 0
 
 
+def _materialize(target, plan, inventory, run_dir, require_enforcement):
+    if target == "pi":
+        return materialize_pi_launch(plan, inventory, run_dir)
+    return materialize_launch_plan(plan, run_dir, require_enforcement=require_enforcement)
+
+
 def _launcher_command(args) -> str:
+    if args.target == "pi":
+        # The configured launcher is for Claude Code.
+        return args.command or "pi"
     launcher = load_config().get("launcher", {})
     default_command = launcher.get("command", "claude") if isinstance(launcher, dict) else "claude"
     return args.command or default_command
@@ -159,8 +171,9 @@ _VARIATION_WARNING_PERCENT = 5.0
 def _benchmark_profile(name, inventory, profiles, command, args):
     profile = get_profile(name, profiles)
     plan = build_launch_plan(profile, inventory, command)
-    manifest, argv, env = materialize_launch_plan(plan, default_run_dir(profile.name), require_enforcement=True)
-    report = probe_repeatedly(argv, env, runs=args.runs, timeout=args.timeout)
+    run_dir = default_run_dir(profile.name)
+    manifest, argv, env = _materialize(args.target, plan, inventory, run_dir, require_enforcement=True)
+    report = probe_repeatedly(argv, env, runs=args.runs, timeout=args.timeout, probe=_PROBES[args.target])
     if report["variation_percent"] > _VARIATION_WARNING_PERCENT:
         loaded = [run["loaded_tokens"] for run in report["runs"]]
         print(
@@ -174,7 +187,7 @@ def _benchmark_profile(name, inventory, profiles, command, args):
 
 
 def _cmd_bench(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     profiles = load_profiles()
     command = _launcher_command(args)
     baseline_manifest, baseline = _benchmark_profile(args.baseline, inventory, profiles, command, args)
@@ -206,6 +219,8 @@ def _cmd_bench(args) -> int:
     )
     if any("(deferred)" in row["category"] for row in comparison["rows"]):
         print("Deferred rows load only on demand and are not part of the total.")
+    if candidate.get("estimated"):
+        print("Token counts are estimates (4 characters per token). No request was sent.")
     print(f"Manifests: {baseline_manifest} {profile_manifest}")
     return 0
 
@@ -229,11 +244,54 @@ def _describe_changes(changes) -> list[str]:
     return lines or ["nothing to turn off"]
 
 
+def _claude_scope(args) -> str:
+    return args.scope or "project"
+
+
+def _reject_project_scope(args) -> None:
+    if args.scope == "project":
+        raise ValueError("pi profiles apply to every folder; pi's project settings can't turn off your own resources")
+
+
+def _apply_to_pi(profile, args) -> int:
+    _reject_project_scope(args)
+    result = apply_pi_profile(profile, dry_run=args.dry_run, measure=not args.no_measure, timeout=args.timeout)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    if result.get("reset_only"):
+        verb = "would be" if args.dry_run else "was"
+        print(f"{profile.name} loads everything, so any applied profile {verb} removed from {result['settings_path']}.")
+        return 0
+    verb = "Would apply" if args.dry_run else "Applied"
+    print(f"{verb} profile {profile.name} to {result['settings_path']}")
+    print(f"  off ({len(result['off'])}): {', '.join(result['off']) or 'nothing'}")
+    if not mentions_kind(profile, "instruction"):
+        print("  Instruction files such as AGENTS.md still load; pi has no setting for them.")
+    if args.dry_run:
+        return 0
+    _print_pi_saving(result["before"], result["after"])
+    print("Start a new pi session to use it. Undo with: contextos reset --target pi")
+    return 0
+
+
+def _print_pi_saving(before, after) -> None:
+    error = before.get("error") or after.get("error")
+    if error:
+        print(f"Could not measure the saving: {error}")
+    elif before and after:
+        start, end = before["session_start_tokens"], after["session_start_tokens"]
+        print(f"Session start, estimated: {start:,} -> {end:,} tokens ({start - end:,} saved).")
+
+
 def _cmd_apply(args) -> int:
     profile = get_profile(args.profile, load_profiles())
+    if args.target == "pi":
+        return _apply_to_pi(profile, args)
+    scope = _claude_scope(args)
     result = apply_profile(
         profile,
-        scope=args.scope,
+        scope=scope,
         dry_run=args.dry_run,
         measure=not args.no_measure,
         timeout=args.timeout,
@@ -263,8 +321,8 @@ def _cmd_apply(args) -> int:
         if desktop_off:
             print("Claude Desktop loads more than the terminal, so run /context in a new Desktop session for its number.")
     if not result["dry_run"]:
-        where = "this folder" if args.scope == "project" else "every folder"
-        print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if args.scope == "user" else ""))
+        where = "this folder" if scope == "project" else "every folder"
+        print(f"Start a new session (terminal or Claude Desktop) in {where} to use it. Undo with: contextos reset" + (" --scope user" if scope == "user" else ""))
     return 0
 
 
@@ -333,9 +391,14 @@ def _cmd_favorites(args) -> int:
 
 
 def _cmd_reset(args) -> int:
-    state = reset_profile(args.scope)
+    if args.target == "pi":
+        _reject_project_scope(args)
+        state, where = reset_pi_profile(), "to pi"
+    else:
+        scope = _claude_scope(args)
+        state, where = reset_profile(scope), f"at {scope} scope"
     if state is None:
-        print(f"No profile is applied at {args.scope} scope.")
+        print(f"No profile is applied {where}.")
         return 0
     print(f"Removed profile {state['profile']} from {state['settings_path']}. New sessions load everything again.")
     return 0
@@ -344,6 +407,7 @@ def _cmd_reset(args) -> int:
 def _cmd_status(args) -> int:
     cwd, home = Path.cwd(), Path.home()
     states = {scope: read_state(scope, cwd, home) for scope in SCOPES}
+    states["pi"] = read_pi_state(home)
     if args.json:
         print(json.dumps(states, indent=2))
         return 0
@@ -398,6 +462,15 @@ def _cmd_doctor(args) -> int:
     return 0 if all(check["ok"] for check in checks) else 1
 
 
+def _add_target_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--target",
+        choices=tuple(_DISCOVERERS),
+        default="claude",
+        help="coding agent to use (default: claude)",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="contextos", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -408,6 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.set_defaults(func=_cmd_init)
 
     inventory_parser = subparsers.add_parser("inventory", help="discover installed capabilities")
+    _add_target_argument(inventory_parser)
     inventory_parser.add_argument("--json", action="store_true", help="emit JSON")
     inventory_parser.set_defaults(func=_cmd_inventory)
 
@@ -419,6 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     measure_parser = subparsers.add_parser("measure", help="measure discovered context overhead")
     measure_parser.add_argument("--profile", help="filter capabilities by profile")
+    _add_target_argument(measure_parser)
     measure_parser.add_argument("--json", action="store_true", help="emit JSON")
     measure_parser.set_defaults(func=_cmd_measure)
     launch_parser = subparsers.add_parser(
@@ -426,6 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="write a launch manifest and optionally execute a command",
     )
     launch_parser.add_argument("profile", help="profile name")
+    _add_target_argument(launch_parser)
     launch_parser.add_argument("--command", help="launcher command with optional {profile}, {manifest}, {run_dir} placeholders")
     launch_parser.add_argument("--execute", action="store_true", help="execute the rendered command")
     launch_parser.add_argument("--run-dir", help="directory for the launch manifest")
@@ -434,10 +510,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     bench_parser = subparsers.add_parser(
         "bench",
-        help="compare a profile's real session-start context with a baseline using /context",
+        help="compare a profile's real session-start context with a baseline",
     )
     bench_parser.add_argument("profile", help="profile name")
     bench_parser.add_argument("--baseline", default="full", help="profile to compare against (default: full)")
+    _add_target_argument(bench_parser)
     bench_parser.add_argument("--command", help="launcher command, as for launch")
     bench_parser.add_argument(
         "--runs",
@@ -445,23 +522,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=3,
         help="probes per profile; the run with the most context loaded is kept (default: 3)",
     )
-    bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
+    bench_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each probe")
     bench_parser.add_argument("--json", action="store_true", help="emit JSON")
     bench_parser.set_defaults(func=_cmd_bench)
 
     apply_parser = subparsers.add_parser(
         "apply",
-        help="write a profile into Claude Code settings so new sessions, including Claude Desktop, start lean",
+        help="write a profile into Claude Code or pi settings so new sessions, including Claude Desktop, start lean",
     )
     apply_parser.add_argument("profile", help="profile name")
     apply_parser.add_argument(
         "--scope",
         choices=SCOPES,
-        default="project",
-        help="project: .claude/settings.local.json in this folder (default); user: ~/.claude/settings.json for every folder",
+        help="project: .claude/settings.local.json in this folder (default); user: ~/.claude/settings.json for every "
+        "folder. pi always uses its user settings",
     )
+    _add_target_argument(apply_parser)
     apply_parser.add_argument("--dry-run", action="store_true", help="show what would change without writing")
-    apply_parser.add_argument("--no-measure", action="store_true", help="skip the before/after /context measurement")
+    apply_parser.add_argument("--no-measure", action="store_true", help="skip the before/after measurement")
     apply_parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each /context probe")
     apply_parser.add_argument("--json", action="store_true", help="emit JSON")
     apply_parser.set_defaults(func=_cmd_apply)
@@ -480,7 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
     favorites_parser.set_defaults(func=_cmd_favorites)
 
     reset_parser = subparsers.add_parser("reset", help="undo apply and restore the previous settings")
-    reset_parser.add_argument("--scope", choices=SCOPES, default="project", help="scope to reset (default: project)")
+    reset_parser.add_argument("--scope", choices=SCOPES, help="scope to reset (default: project)")
+    _add_target_argument(reset_parser)
     reset_parser.set_defaults(func=_cmd_reset)
 
     status_parser = subparsers.add_parser("status", help="show which profile is applied")
