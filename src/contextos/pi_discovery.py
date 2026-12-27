@@ -30,7 +30,7 @@ from .pi_resources import (
 _KINDS = {"extensions": "extension", "skills": "skill", "prompts": "prompt"}
 _AUTO_FINDERS = {"extensions": find_extensions, "skills": find_skills, "prompts": find_markdown}
 # pi loads the first match in each directory.
-_CONTEXT_FILES = ("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD")
+CONTEXT_FILES = ("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD")
 _SYSTEM_PROMPT_FILES = ("SYSTEM.md", "APPEND_SYSTEM.md")
 _UNMEASURABLE = (
     ("pi_system_prompt", "built by pi at session start"),
@@ -135,9 +135,10 @@ def _packages(user: _ConfigRoot, project: _ConfigRoot, home: Path) -> Iterator[C
             source=filters["source"],
             details={"installed": path.exists()},
         )
+        details = {"package": name, "package_scope": root.scope}
         for resource_type in RESOURCE_TYPES:
             files = package_resources(path, resource_type, filters)
-            yield from _resources(files, resource_type, "package", filters["source"], package=name)
+            yield from _resources(files, resource_type, "package", filters["source"], details)
 
 
 def _resources(
@@ -145,8 +146,9 @@ def _resources(
     resource_type: str,
     scope: str,
     source: str,
-    package: str | None = None,
+    details: dict[str, Any] | None = None,
 ) -> Iterator[Capability]:
+    details = details or {}
     for path in paths:
         text, size = read_text(path) if path.is_file() else ("", None)
         metadata = frontmatter(text)
@@ -156,13 +158,13 @@ def _resources(
             continue
         yield Capability(
             kind=_KINDS[resource_type],
-            name=_resource_name(path, package),
+            name=_resource_name(path, details.get("package")),
             scope=scope,
             path=str(path),
             source=source,
             disk_bytes=size,
             metadata_chars=_prompt_chars(metadata) if is_skill else None,
-            details={"package": package} if package else {},
+            details=dict(details),
         )
 
 
@@ -205,7 +207,7 @@ def _instructions(user: _ConfigRoot, project: _ConfigRoot, cwd: Path) -> Iterato
     """Yield context files from the agent directory, cwd and every parent, then system prompt files."""
     locations = [(user.scope, user.path), *((project.scope, path) for path in (cwd, *cwd.parents))]
     for scope, directory in locations:
-        path = _first_file(directory / name for name in _CONTEXT_FILES)
+        path = _first_file(directory / name for name in CONTEXT_FILES)
         if path:
             yield _instruction(path, scope)
     for name in _SYSTEM_PROMPT_FILES:

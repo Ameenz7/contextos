@@ -111,10 +111,17 @@ def matches_selector(capability: Capability, selector: str) -> bool:
 
 
 def select_capabilities(inventory: Inventory, profile: Profile) -> list[Capability]:
-    selected = [
+    included = [
         capability
         for capability in inventory.capabilities
         if any(matches_selector(capability, selector) for selector in profile.include)
+    ]
+    # Selecting a pi package selects the resources it provides.
+    packages = {capability.name for capability in included if capability.kind == "package"}
+    selected = [
+        capability
+        for capability in inventory.capabilities
+        if capability in included or capability.details.get("package") in packages
     ]
     excluded = {
         id(capability)

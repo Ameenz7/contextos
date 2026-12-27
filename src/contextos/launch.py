@@ -33,7 +33,23 @@ def default_run_dir(profile_name: str, cwd: Path | None = None) -> Path:
     return cwd / ".contextos" / "runs" / f"{timestamp}-{profile_name}"
 
 
-def _write_json(path: Path, data: Any) -> None:
+def prepare_run_dir(run_dir: Path) -> Path:
+    """Create a private run directory and return the path for its manifest."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir.chmod(0o700)
+    return run_dir / "manifest.json"
+
+
+def session_environment(profile_name: str, manifest: Path) -> dict[str, str]:
+    return {
+        **os.environ,
+        "CONTEXTOS_PROFILE": profile_name,
+        "CONTEXTOS_MANIFEST": str(manifest),
+        "CONTEXTOS_RUN_DIR": str(manifest.parent),
+    }
+
+
+def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
@@ -62,7 +78,7 @@ def _capability_from_dict(data: dict[str, Any]) -> Capability:
     return Capability(**data)
 
 
-def _is_unrestricted(profile: Profile) -> bool:
+def is_unrestricted(profile: Profile) -> bool:
     return "*" in profile.include and not profile.exclude
 
 
@@ -136,7 +152,7 @@ def _list_plugin_entries(executable: str) -> list[dict[str, Any]]:
     return [entry for entry in data if isinstance(entry, dict)]
 
 
-def _render_base_argv(command: str, profile_name: str, manifest: Path) -> list[str]:
+def render_base_argv(command: str, profile_name: str, manifest: Path) -> list[str]:
     values = {
         "profile": profile_name,
         "manifest": str(manifest),
@@ -239,7 +255,7 @@ def _build_session_plugin(
         return None
     session_dir.mkdir(parents=True, exist_ok=True)
     safe_profile = "".join(character if character.isalnum() or character in "-_" else "-" for character in profile.name)
-    _write_json(
+    write_json(
         session_dir / ".claude-plugin" / "plugin.json",
         {
             "name": f"contextos-session-{safe_profile}",
@@ -263,7 +279,7 @@ def _build_session_plugin(
             if groups:
                 hooks_config["hooks"].setdefault(capability.name, []).extend(groups)
     if hooks_config["hooks"]:
-        _write_json(session_dir / "hooks" / "hooks.json", hooks_config)
+        write_json(session_dir / "hooks" / "hooks.json", hooks_config)
     return session_dir
 
 
@@ -275,7 +291,7 @@ def _build_mcp_config(selected: list[Capability], run_dir: Path) -> Path | None:
     if not servers:
         return None
     path = run_dir / "mcp.json"
-    _write_json(path, {"mcpServers": servers})
+    write_json(path, {"mcpServers": servers})
     return path
 
 
@@ -320,12 +336,10 @@ def materialize_launch_plan(
     plugin_entries: list[dict[str, Any]] | None = None,
     require_enforcement: bool = False,
 ) -> tuple[Path, list[str], dict[str, str]]:
-    run_dir.mkdir(parents=True, exist_ok=True)
-    run_dir.chmod(0o700)
-    manifest = run_dir / "manifest.json"
+    manifest = prepare_run_dir(run_dir)
     profile = _profile_from_dict(plan["profile"])
     selected = [_capability_from_dict(item) for item in plan["selected_capabilities"]]
-    base_argv = _render_base_argv(plan["command"], profile.name, manifest)
+    base_argv = render_base_argv(plan["command"], profile.name, manifest)
     warnings: list[str] = []
     if plugin_entries is None:
         if shutil.which(base_argv[0]) is None:
@@ -343,7 +357,7 @@ def materialize_launch_plan(
         raise ValueError("; ".join(warnings))
     enforcement_args: list[str] = []
     launch_details: dict[str, Any] = {}
-    if not _is_unrestricted(profile):
+    if not is_unrestricted(profile):
         settings: dict[str, Any] = {"autoMemoryEnabled": False}
         if not _allows_bundled_skills(profile):
             settings["disableBundledSkills"] = True
@@ -351,7 +365,7 @@ def materialize_launch_plan(
         if overrides:
             settings["enabledPlugins"] = overrides
         settings_path = run_dir / "settings.json"
-        _write_json(settings_path, settings)
+        write_json(settings_path, settings)
         enforcement_args.extend(["--setting-sources", "", "--settings", str(settings_path)])
         launch_details["settings"] = str(settings_path)
         plugin_dirs: list[Path] = []
@@ -378,14 +392,7 @@ def materialize_launch_plan(
             enforcement_args.extend(["--append-system-prompt-file", str(prompt_file)])
             launch_details["prompt_file"] = str(prompt_file)
     argv = [base_argv[0], *enforcement_args, *base_argv[1:]]
-    env = os.environ.copy()
-    env.update(
-        {
-            "CONTEXTOS_PROFILE": profile.name,
-            "CONTEXTOS_MANIFEST": str(manifest),
-            "CONTEXTOS_RUN_DIR": str(run_dir),
-        }
-    )
+    env = session_environment(profile.name, manifest)
     if "settings" in launch_details:
         env["CONTEXTOS_SETTINGS"] = launch_details["settings"]
     if "session_plugin" in launch_details:
@@ -396,7 +403,7 @@ def materialize_launch_plan(
         env["CONTEXTOS_PROMPT_FILE"] = launch_details["prompt_file"]
     plan["launch"] = {"argv": argv, "details": launch_details}
     plan["enforcement_warnings"] = warnings
-    _write_json(manifest, plan)
+    write_json(manifest, plan)
     return manifest, argv, env
 
 

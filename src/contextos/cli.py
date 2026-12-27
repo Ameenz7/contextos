@@ -21,6 +21,7 @@ from .launch import (
 )
 from .measure import measure_inventory
 from .pi_discovery import discover_pi
+from .pi_launch import materialize_pi_launch
 from .profiles import get_profile, load_profiles, select_capabilities
 from .session import main as session_main
 
@@ -111,17 +112,21 @@ def _cmd_measure(args) -> int:
 
 
 def _cmd_launch(args) -> int:
-    inventory = discover()
+    inventory = _DISCOVERERS[args.target]()
     profiles = load_profiles()
     profile = get_profile(args.profile, profiles)
-    command = _launcher_command(args)
+    # The configured launcher is for Claude Code.
+    command = (args.command or "pi") if args.target == "pi" else _launcher_command(args)
     plan = build_launch_plan(profile, inventory, command)
     run_dir = Path(args.run_dir) if args.run_dir else default_run_dir(profile.name)
-    manifest, argv, env = materialize_launch_plan(
-        plan,
-        run_dir,
-        require_enforcement=args.execute,
-    )
+    if args.target == "pi":
+        manifest, argv, env = materialize_pi_launch(plan, inventory, run_dir)
+    else:
+        manifest, argv, env = materialize_launch_plan(
+            plan,
+            run_dir,
+            require_enforcement=args.execute,
+        )
     if args.json:
         print(
             json.dumps(
@@ -407,7 +412,7 @@ def _add_target_argument(parser: argparse.ArgumentParser) -> None:
         "--target",
         choices=tuple(_DISCOVERERS),
         default="claude",
-        help="coding agent to inspect (default: claude)",
+        help="coding agent to use (default: claude)",
     )
 
 
@@ -441,6 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="write a launch manifest and optionally execute a command",
     )
     launch_parser.add_argument("profile", help="profile name")
+    _add_target_argument(launch_parser)
     launch_parser.add_argument("--command", help="launcher command with optional {profile}, {manifest}, {run_dir} placeholders")
     launch_parser.add_argument("--execute", action="store_true", help="execute the rendered command")
     launch_parser.add_argument("--run-dir", help="directory for the launch manifest")

@@ -135,13 +135,27 @@ The launcher command is set in `.contextos/config.json` and supports `{profile}`
 
 ## pi
 
-`inventory --target pi` and `measure --target pi` inspect the [pi coding agent](https://pi.dev) instead of Claude Code. Both only read files. `launch`, `bench` and `apply` don't support pi yet.
+`inventory --target pi` and `measure --target pi` inspect the [pi coding agent](https://pi.dev) instead of Claude Code. Both only read files. `launch PROFILE --target pi` starts pi with only what the profile selects. `bench` and `apply` don't support pi yet.
 
 They list skills, prompt templates (`prompt`), extensions (`extension`), packages (`package`), MCP servers and instruction files, from `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), the project's `.pi` folder, `.agents/skills` and installed packages. Package filters and disabled resources in pi's settings are respected.
 
 - Project resources are listed even if you haven't trusted the project in pi yet.
 - Tools that extensions and MCP servers register can't be measured from files, so they're reported as unmeasurable.
 - Ignore files, brace globs and package entries with `autoload: false` aren't applied.
+
+### Launch pi with a profile
+
+```bash
+contextos launch minimal --target pi --execute
+```
+
+This affects one session and doesn't change pi's settings. It turns off pi's own discovery with `--no-extensions`, `--no-skills` and `--no-prompt-templates`, then names each selected file. Use `--command` to pass more pi options; the launcher in `config.json` is only for Claude Code.
+
+- `package:NAME` selects everything the package provides. Leave parts out with `exclude`.
+- If no MCP server is selected, MCP support is off. Otherwise unselected servers still connect, but their tools are hidden.
+- `SYSTEM.md` always loads, and so does `APPEND_SYSTEM.md` when no instructions are selected.
+- A project's own extensions, skills, prompts and packages are refused until you trust the folder in pi.
+- Turning off an extension also turns off any model provider it adds.
 
 ## Measured vs. estimated
 

@@ -25,7 +25,7 @@ from .bench import loaded_tokens, parse_context_report, parse_token_count
 from .config import user_config_dir
 from .desktop import desktop_inventory, is_connector_id, is_scratch_folder
 from .discovery import discover
-from .launch import _is_unrestricted, _list_plugin_entries
+from .launch import _list_plugin_entries, is_unrestricted
 from .models import Capability, Inventory
 from .profiles import Profile, select_capabilities
 
@@ -439,7 +439,7 @@ def apply_profile(
     states = [read_state(name, cwd, home) for name in SCOPES]
     if not dry_run:
         reset_profile(scope, cwd, home)
-    if _is_unrestricted(profile):
+    if is_unrestricted(profile):
         return {"profile": profile.name, "scope": scope, "settings_path": str(target), "changes": {}, "reset_only": True}
     executable = executable or find_claude()
     before_text = _probe(cwd, executable, timeout)

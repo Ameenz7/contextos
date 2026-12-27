@@ -22,6 +22,9 @@ KINDS = (
     "connector",
     "desktop",
     "tool",
+    "extension",
+    "package",
+    "prompt",
 )
 
 
