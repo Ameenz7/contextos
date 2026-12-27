@@ -145,7 +145,7 @@ They list skills, prompt templates (`prompt`), extensions (`extension`), package
 
 ### Inside pi
 
-`pi install git:github.com/Ameenz7/contextos` adds one command, `/contextos`, which runs this CLI with `--target pi`:
+`pi install npm:pi-contextos` adds one command, `/contextos`, which runs this CLI with `--target pi`:
 
 | Command | What it does |
 |---|---|

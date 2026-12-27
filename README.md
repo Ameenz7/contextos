@@ -116,7 +116,7 @@ No pipx? Run `sudo apt install pipx` (Debian/Ubuntu) or `brew install pipx` (mac
 ContextOS also works with the [pi coding agent](https://pi.dev). You need Python 3.10 or newer.
 
 ```bash
-pi install git:github.com/Ameenz7/contextos
+pi install npm:pi-contextos
 ```
 
 Then, inside pi:
@@ -136,7 +136,7 @@ Then, inside pi:
 claude plugin marketplace update contextos
 claude plugin update contextos@contextos
 pipx reinstall contextos        # only if you installed the terminal command
-pi update git:github.com/Ameenz7/contextos    # only if you installed it in pi
+pi update npm:pi-contextos      # only if you installed it in pi
 ```
 
 Restart Claude Desktop afterwards.
