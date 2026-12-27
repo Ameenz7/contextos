@@ -49,6 +49,13 @@ class PluginTests(unittest.TestCase):
             self.assertTrue((self.root / relative).is_file(), relative)
         self.assertTrue(os.access(self.root / "bin" / "contextos", os.X_OK))
 
+    def test_pi_package_exposes_only_the_command_extension(self):
+        package = json.loads((self.root / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(package["version"], __version__)
+        self.assertEqual(list(package["pi"]), ["extensions"])
+        for relative in package["pi"]["extensions"]:
+            self.assertTrue((self.root / relative).is_file(), relative)
+
     def test_hooks_reference_plugin_executable(self):
         hooks = json.loads(
             (self.root / "hooks" / "hooks.json").read_text(encoding="utf-8")

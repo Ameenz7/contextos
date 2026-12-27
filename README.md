@@ -111,12 +111,32 @@ No pipx? Run `sudo apt install pipx` (Debian/Ubuntu) or `brew install pipx` (mac
 | To measure the saving | `contextos bench minimal` |
 | To undo | `contextos reset` |
 
+## Use it with pi
+
+ContextOS also works with the [pi coding agent](https://pi.dev). You need Python 3.10 or newer.
+
+```bash
+pi install git:github.com/Ameenz7/contextos
+```
+
+Then, inside pi:
+
+| Type this | What it does |
+|---|---|
+| `/contextos bench minimal` | Estimates what you'd save, without sending anything to a model |
+| `/contextos apply minimal` | Turns off your packages, skills, extensions and MCP servers in new sessions. It asks first. |
+| `/contextos favorites add package:NAME` | Adds something to keep. Then run `/contextos apply favorites`. |
+| `/contextos reset` | Puts everything back |
+
+`apply` changes `settings.json` and `mcp.json` in `~/.pi/agent`, for every folder. Pi starts much lighter than Claude Desktop, so expect a smaller saving unless you have many packages or MCP servers. See the [reference](docs/reference.md#pi) for details.
+
 ## Update
 
 ```bash
 claude plugin marketplace update contextos
 claude plugin update contextos@contextos
 pipx reinstall contextos        # only if you installed the terminal command
+pi update git:github.com/Ameenz7/contextos    # only if you installed it in pi
 ```
 
 Restart Claude Desktop afterwards.

@@ -143,6 +143,20 @@ They list skills, prompt templates (`prompt`), extensions (`extension`), package
 - Tools that extensions and MCP servers register can't be measured from files, so they're reported as unmeasurable.
 - Ignore files, brace globs and package entries with `autoload: false` aren't applied.
 
+### Inside pi
+
+`pi install git:github.com/Ameenz7/contextos` adds one command, `/contextos`, which runs this CLI with `--target pi`:
+
+| Command | What it does |
+|---|---|
+| `/contextos apply PROFILE` | Shows what would be turned off and asks before applying it |
+| `/contextos reset` | Undoes it |
+| `/contextos bench PROFILE` | Estimates the saving |
+| `/contextos inventory`, `measure`, `profiles`, `status` | Same as the CLI commands |
+| `/contextos favorites [add\|remove SELECTOR...]` | Shows or edits your favorites, such as `package:pi-web-access` |
+
+It adds nothing to the model's context, and `apply` never turns it off. `launch` is only available in the terminal, and so is the `favorites pick` list, which covers Claude Code only.
+
 ### Launch pi with a profile
 
 ```bash

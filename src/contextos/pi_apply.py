@@ -34,6 +34,9 @@ from .pi_discovery import (
 from .pi_resources import package_location, string_list
 from .profiles import Profile, mentions_kind, select_capabilities
 
+# Keep /contextos available, so a profile can be undone from inside pi.
+_KEPT_PACKAGES = {"contextos"}
+
 
 @dataclass
 class _Plan:
@@ -168,7 +171,7 @@ def _plan(profile: Profile, user: ConfigRoot, home: Path) -> _Plan:
 def _turn_off_packages(plan: _Plan, packages: list[list[Capability]], kept: set[int]) -> None:
     originals = []
     for index, capabilities in enumerate(packages):
-        if not capabilities:
+        if not capabilities or capabilities[0].name in _KEPT_PACKAGES:
             continue
         package, *resources = capabilities
         dropped = [item for item in resources if id(item) not in kept]
